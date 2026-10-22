@@ -96,9 +96,11 @@ The schema layer must be pruned of obsolete v1 structures (`fs/*`, `terminal/*` 
 
 ---
 
-### Task 1.2: Decoupled Prompt Schema (`PromptRequest` & `PromptResponse`)
+### Task 1.2: Decoupled Prompt Schema (`PromptRequest` & `PromptResponse`) [COMPLETED]
 * **Target Files**:
   * [apps/acp-sdk/pkg/schema/prompt.go](file:///home/jarl-charles/PycharmProjects/gogo_agent_harness/apps/acp-sdk/pkg/schema/prompt.go)
+  * [apps/acp-sdk/pkg/schema/prompt_test.go](file:///home/jarl-charles/PycharmProjects/gogo_agent_harness/apps/acp-sdk/pkg/schema/prompt_test.go)
+  * [apps/acp-sdk/testdata/golden/prompt_response.json](file:///home/jarl-charles/PycharmProjects/gogo_agent_harness/apps/acp-sdk/testdata/golden/prompt_response.json)
 * **Python Equivalent**:
   * `python-sdk/schema/v2/schema.json#/$defs/PromptRequest`
   * `python-sdk/schema/v2/schema.json#/$defs/PromptResponse`

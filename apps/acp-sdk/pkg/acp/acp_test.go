@@ -63,7 +63,7 @@ func (a *mockAgent) Prompt(ctx context.Context, req schema.PromptRequest) (*sche
 	}
 
 	return &schema.PromptResponse{
-		StopReason: schema.StopReasonEndTurn,
+		MessageID: "msg-123",
 		FieldMeta: map[string]any{
 			"readContent": readResp.Content,
 		},
@@ -145,8 +145,8 @@ func TestAgentClientRoundTrip(t *testing.T) {
 		t.Fatalf("Prompt failed: %v", err)
 	}
 
-	if promptResp.StopReason != schema.StopReasonEndTurn {
-		t.Errorf("Expected StopReasonEndTurn, got %s", promptResp.StopReason)
+	if promptResp.MessageID != "msg-123" {
+		t.Errorf("Expected MessageID msg-123, got %s", promptResp.MessageID)
 	}
 
 	if promptResp.FieldMeta["readContent"] != "file contents of /workspace/foo.txt" {

@@ -33,6 +33,7 @@ func TestGoldenFixtures(t *testing.T) {
 		{"permission_outcome_cancelled.json", func() any { return &schema.DeniedOutcome{} }},
 		{"permission_outcome_selected.json", func() any { return &schema.AllowedOutcome{} }},
 		{"prompt_request.json", func() any { return &schema.PromptRequest{} }},
+		{"prompt_response.json", func() any { return &schema.PromptResponse{} }},
 		{"request_permission_request.json", func() any { return &schema.RequestPermissionRequest{} }},
 		{"request_permission_response_selected.json", func() any { return &schema.RequestPermissionResponse{} }},
 		{"session_update_agent_message_chunk.json", func() any { return &schema.AgentMessageChunk{} }},
