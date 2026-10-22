@@ -9,9 +9,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/agentclientprotocol/go-sdk/pkg/schema"
-	"github.com/agentclientprotocol/go-sdk/pkg/task"
-	"github.com/agentclientprotocol/go-sdk/pkg/transport"
+	"github.com/charlesstandafer/gogo_agent_harness/apps/acp-sdk/pkg/schema"
+	"github.com/charlesstandafer/gogo_agent_harness/apps/acp-sdk/pkg/task"
+	"github.com/charlesstandafer/gogo_agent_harness/apps/acp-sdk/pkg/transport"
 )
 
 // StreamDirection indicates whether a message is incoming or outgoing.

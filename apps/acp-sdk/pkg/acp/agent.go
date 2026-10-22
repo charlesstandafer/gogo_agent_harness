@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/agentclientprotocol/go-sdk/pkg/connection"
-	"github.com/agentclientprotocol/go-sdk/pkg/schema"
-	"github.com/agentclientprotocol/go-sdk/pkg/transport"
+	"github.com/charlesstandafer/gogo_agent_harness/apps/acp-sdk/pkg/connection"
+	"github.com/charlesstandafer/gogo_agent_harness/apps/acp-sdk/pkg/schema"
+	"github.com/charlesstandafer/gogo_agent_harness/apps/acp-sdk/pkg/transport"
 )
 
 // Agent defines the interface that an ACP Agent must implement.
@@ -608,7 +608,7 @@ func decodeParams(raw json.RawMessage, dest any) error {
 		return nil
 	}
 	if err := json.Unmarshal(raw, dest); err != nil {
-		return connection.NewRequestError(connection.ErrCodeInvalidParams, fmt.Sprintf("invalid parameters: %v", err), nil)
+		return connection.NewInvalidParamsError(fmt.Sprintf("invalid parameters: %v", err))
 	}
 	return nil
 }

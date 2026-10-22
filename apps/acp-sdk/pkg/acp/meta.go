@@ -1,53 +1,63 @@
 package acp
 
-// ProtocolVersion is the ACP protocol version supported by this SDK.
-const ProtocolVersion = 1
+import "github.com/charlesstandafer/gogo_agent_harness/apps/acp-sdk/pkg/schema"
 
-// Agent JSON-RPC method names.
+// Agent JSON-RPC method names in ACP v2.
 const (
-	MethodInitialize             = "initialize"
-	MethodAuthenticate           = "authenticate"
-	MethodProvidersList          = "providers/list"
-	MethodProvidersSet           = "providers/set"
-	MethodProvidersDisable       = "providers/disable"
-	MethodSessionNew             = "session/new"
-	MethodSessionLoad            = "session/load"
-	MethodSessionSetMode         = "session/set_mode"
-	MethodSessionSetConfigOption = "session/set_config_option"
-	MethodSessionPrompt          = "session/prompt"
-	MethodSessionCancel          = "session/cancel"
-	MethodSessionList            = "session/list"
-	MethodSessionDelete          = "session/delete"
-	MethodSessionFork            = "session/fork"
-	MethodSessionResume          = "session/resume"
-	MethodSessionClose           = "session/close"
-	MethodLogout                 = "logout"
-	MethodMcpMessage             = "mcp/message"
-	MethodNesStart               = "nes/start"
-	MethodNesSuggest             = "nes/suggest"
-	MethodNesAccept              = "nes/accept"
-	MethodNesReject              = "nes/reject"
-	MethodNesClose               = "nes/close"
-	MethodDocumentDidOpen        = "document/didOpen"
-	MethodDocumentDidChange      = "document/didChange"
-	MethodDocumentDidClose       = "document/didClose"
-	MethodDocumentDidSave        = "document/didSave"
-	MethodDocumentDidFocus       = "document/didFocus"
+	MethodInitialize             = schema.MethodInitialize
+	MethodAuthLogin              = schema.MethodAuthLogin
+	MethodAuthLogout             = schema.MethodAuthLogout
+	MethodProvidersList          = schema.MethodProvidersList
+	MethodProvidersSet           = schema.MethodProvidersSet
+	MethodProvidersDisable       = schema.MethodProvidersDisable
+	MethodSessionNew             = schema.MethodSessionNew
+	MethodSessionSetConfigOption = schema.MethodSessionSetConfigOption
+	MethodSessionPrompt          = schema.MethodSessionPrompt
+	MethodSessionCancel          = schema.MethodSessionCancel
+	MethodMcpMessage             = schema.MethodMcpMessage
+	MethodSessionList            = schema.MethodSessionList
+	MethodSessionDelete          = schema.MethodSessionDelete
+	MethodSessionFork            = schema.MethodSessionFork
+	MethodSessionResume          = schema.MethodSessionResume
+	MethodSessionClose           = schema.MethodSessionClose
+	MethodNesStart               = schema.MethodNesStart
+	MethodNesSuggest             = schema.MethodNesSuggest
+	MethodNesAccept              = schema.MethodNesAccept
+	MethodNesReject              = schema.MethodNesReject
+	MethodNesClose               = schema.MethodNesClose
+	MethodDocumentDidOpen        = schema.MethodDocumentDidOpen
+	MethodDocumentDidChange      = schema.MethodDocumentDidChange
+	MethodDocumentDidClose       = schema.MethodDocumentDidClose
+	MethodDocumentDidSave        = schema.MethodDocumentDidSave
+	MethodDocumentDidFocus       = schema.MethodDocumentDidFocus
 )
 
-// Client JSON-RPC method names.
+// Client JSON-RPC method names in ACP v2.
 const (
-	MethodSessionRequestPermission = "session/request_permission"
-	MethodSessionUpdate            = "session/update"
-	MethodFsWriteTextFile          = "fs/write_text_file"
-	MethodFsReadTextFile           = "fs/read_text_file"
-	MethodTerminalCreate           = "terminal/create"
-	MethodTerminalOutput           = "terminal/output"
-	MethodTerminalRelease          = "terminal/release"
-	MethodTerminalWaitForExit      = "terminal/wait_for_exit"
-	MethodTerminalKill             = "terminal/kill"
-	MethodMcpConnect               = "mcp/connect"
-	MethodMcpDisconnect            = "mcp/disconnect"
-	MethodElicitationCreate        = "elicitation/create"
-	MethodElicitationComplete      = "elicitation/complete"
+	MethodSessionRequestPermission = schema.MethodSessionRequestPermission
+	MethodSessionUpdate            = schema.MethodSessionUpdate
+	MethodMcpConnect               = schema.MethodMcpConnect
+	MethodMcpDisconnect            = schema.MethodMcpDisconnect
+	MethodElicitationCreate        = schema.MethodElicitationCreate
+	MethodElicitationComplete      = schema.MethodElicitationComplete
+)
+
+// Protocol JSON-RPC method names.
+const (
+	MethodCancelRequest = schema.MethodCancelRequest
+)
+
+// Deprecated v1 method names kept for transitional compatibility.
+const (
+	MethodAuthenticate        = schema.MethodAuthenticate
+	MethodLogout              = schema.MethodLogout
+	MethodSessionLoad         = schema.MethodSessionLoad
+	MethodSessionSetMode      = schema.MethodSessionSetMode
+	MethodFsWriteTextFile     = schema.MethodFsWriteTextFile
+	MethodFsReadTextFile      = schema.MethodFsReadTextFile
+	MethodTerminalCreate      = schema.MethodTerminalCreate
+	MethodTerminalOutput      = schema.MethodTerminalOutput
+	MethodTerminalRelease     = schema.MethodTerminalRelease
+	MethodTerminalWaitForExit = schema.MethodTerminalWaitForExit
+	MethodTerminalKill        = schema.MethodTerminalKill
 )

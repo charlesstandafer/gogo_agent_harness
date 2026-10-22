@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentclientprotocol/go-sdk/pkg/transport"
+	"github.com/charlesstandafer/gogo_agent_harness/apps/acp-sdk/pkg/transport"
 )
 
 func TestNDJSONTransport(t *testing.T) {

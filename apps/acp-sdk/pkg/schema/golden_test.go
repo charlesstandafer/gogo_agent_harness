@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/agentclientprotocol/go-sdk/pkg/schema"
+	"github.com/charlesstandafer/gogo_agent_harness/apps/acp-sdk/pkg/schema"
 )
 
 func TestGoldenFixtures(t *testing.T) {

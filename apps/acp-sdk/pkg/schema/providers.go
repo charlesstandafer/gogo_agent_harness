@@ -45,13 +45,3 @@ type DisableProviderRequest struct {
 type DisableProviderResponse struct {
 	FieldMeta map[string]any `json:"_meta,omitempty"`
 }
-
-// LogoutRequest is the payload for the "logout" RPC request.
-type LogoutRequest struct {
-	FieldMeta map[string]any `json:"_meta,omitempty"`
-}
-
-// LogoutResponse is the response to "logout".
-type LogoutResponse struct {
-	FieldMeta map[string]any `json:"_meta,omitempty"`
-}

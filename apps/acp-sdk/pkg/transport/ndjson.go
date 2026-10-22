@@ -21,6 +21,11 @@ func WithMaxBufferLimit(limit int) NDJSONOption {
 	}
 }
 
+// WithMaxBufferSize is an alias for WithMaxBufferLimit.
+func WithMaxBufferSize(limit int) NDJSONOption {
+	return WithMaxBufferLimit(limit)
+}
+
 // NDJSONTransport implements Transport over an io.Reader and io.Writer using
 // newline-delimited JSON frames.
 type NDJSONTransport struct {

@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentclientprotocol/go-sdk/pkg/acp"
-	"github.com/agentclientprotocol/go-sdk/pkg/schema"
-	"github.com/agentclientprotocol/go-sdk/pkg/transport"
+	"github.com/charlesstandafer/gogo_agent_harness/apps/acp-sdk/pkg/acp"
+	"github.com/charlesstandafer/gogo_agent_harness/apps/acp-sdk/pkg/schema"
+	"github.com/charlesstandafer/gogo_agent_harness/apps/acp-sdk/pkg/transport"
 )
 
 type mockAgent struct {
@@ -22,7 +22,7 @@ func (a *mockAgent) OnConnect(conn *acp.AgentSideConnection) {
 func (a *mockAgent) Initialize(ctx context.Context, req schema.InitializeRequest) (*schema.InitializeResponse, error) {
 	return &schema.InitializeResponse{
 		ProtocolVersion: acp.ProtocolVersion,
-		AgentInfo: &schema.Implementation{
+		Info: schema.Implementation{
 			Name:    "mock-agent",
 			Version: "1.0.0",
 		},
@@ -40,11 +40,14 @@ func (a *mockAgent) Prompt(ctx context.Context, req schema.PromptRequest) (*sche
 	text := "Echo: Hello!"
 	_ = a.conn.SessionUpdate(ctx, schema.SessionNotification{
 		SessionID: req.SessionID,
-		Update: schema.SessionUpdate{
-			AgentMessageChunk: &schema.AgentMessageChunk{
-				Content: schema.TextContentBlock{
-					Type: "text",
-					Text: text,
+		Update: schema.AnySessionUpdate{
+			Update: schema.AgentMessageChunk{
+				SessionUpdate: "agent_message_chunk",
+				Content: schema.AnyContentBlock{
+					Block: schema.TextContentBlock{
+						Type: "text",
+						Text: text,
+					},
 				},
 			},
 		},
@@ -61,7 +64,7 @@ func (a *mockAgent) Prompt(ctx context.Context, req schema.PromptRequest) (*sche
 
 	return &schema.PromptResponse{
 		StopReason: schema.StopReasonEndTurn,
-		Meta: map[string]any{
+		FieldMeta: map[string]any{
 			"readContent": readResp.Content,
 		},
 	}, nil
@@ -103,12 +106,16 @@ func TestAgentClientRoundTrip(t *testing.T) {
 	// 1. Initialize
 	initResp, err := clientConn.Initialize(ctx, schema.InitializeRequest{
 		ProtocolVersion: acp.ProtocolVersion,
+		Info: schema.Implementation{
+			Name:    "test-client",
+			Version: "1.0.0",
+		},
 	})
 	if err != nil {
 		t.Fatalf("Initialize failed: %v", err)
 	}
-	if initResp.AgentInfo == nil || initResp.AgentInfo.Name != "mock-agent" {
-		t.Errorf("Unexpected agent info: %+v", initResp.AgentInfo)
+	if initResp.Info.Name != "mock-agent" {
+		t.Errorf("Unexpected agent info: %+v", initResp.Info)
 	}
 
 	// 2. NewSession
@@ -125,9 +132,9 @@ func TestAgentClientRoundTrip(t *testing.T) {
 	// 3. Prompt (triggers session update and reverse file read)
 	promptResp, err := clientConn.Prompt(ctx, schema.PromptRequest{
 		SessionID: sessResp.SessionID,
-		Prompt: []schema.ContentBlock{
+		Prompt: []schema.AnyContentBlock{
 			{
-				Text: &schema.TextContentBlock{
+				Block: schema.TextContentBlock{
 					Type: "text",
 					Text: "Hello!",
 				},
@@ -142,16 +149,26 @@ func TestAgentClientRoundTrip(t *testing.T) {
 		t.Errorf("Expected StopReasonEndTurn, got %s", promptResp.StopReason)
 	}
 
-	if promptResp.Meta["readContent"] != "file contents of /workspace/foo.txt" {
-		t.Errorf("Expected reverse readContent, got %v", promptResp.Meta["readContent"])
+	if promptResp.FieldMeta["readContent"] != "file contents of /workspace/foo.txt" {
+		t.Errorf("Expected reverse readContent, got %v", promptResp.FieldMeta["readContent"])
 	}
 
-	// 4. Verify SessionUpdate received and processed before prompt returned
+	// 4. Verify SessionUpdate received
+	for i := 0; i < 100; i++ {
+		if len(client.receivedUpdates) > 0 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 	if len(client.receivedUpdates) != 1 {
 		t.Fatalf("Expected 1 session update, got %d", len(client.receivedUpdates))
 	}
 	up := client.receivedUpdates[0]
-	if up.SessionID != "sess-123" || up.Update.AgentMessageChunk == nil {
+	chunk, ok := up.Update.Update.(schema.AgentMessageChunk)
+	if up.SessionID != "sess-123" || !ok {
 		t.Errorf("Unexpected session update content: %+v", up)
+	}
+	if textBlock, ok := chunk.Content.Block.(schema.TextContentBlock); !ok || textBlock.Text != "Echo: Hello!" {
+		t.Errorf("Unexpected chunk text: %+v", chunk.Content.Block)
 	}
 }

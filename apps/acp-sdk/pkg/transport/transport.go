@@ -16,6 +16,9 @@ var (
 // DefaultBufferLimitBytes is 50MB, matching ACP standard for multi-modal payloads.
 const DefaultBufferLimitBytes = 50 * 1024 * 1024
 
+// DefaultMaxBufferSize is an alias for DefaultBufferLimitBytes.
+const DefaultMaxBufferSize = DefaultBufferLimitBytes
+
 // Transport defines the bidirectional message stream contract.
 type Transport interface {
 	// Send delivers a serialized JSON message frame to the peer.

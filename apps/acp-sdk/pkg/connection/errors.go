@@ -23,6 +23,9 @@ var (
 	// ErrConnectionClosed is returned when an RPC call fails because the connection is closed.
 	ErrConnectionClosed = errors.New("acp: connection closed")
 
+	// ErrMethodNotFound is returned when an RPC method is not supported or not implemented.
+	ErrMethodNotFound = errors.New("acp: method not found")
+
 	// ErrRequestCancelled is returned when an RPC request is cancelled.
 	ErrRequestCancelled = errors.New("acp: request cancelled")
 

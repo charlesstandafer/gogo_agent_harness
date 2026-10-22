@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/agentclientprotocol/go-sdk/pkg/connection"
-	"github.com/agentclientprotocol/go-sdk/pkg/schema"
-	"github.com/agentclientprotocol/go-sdk/pkg/transport"
+	"github.com/charlesstandafer/gogo_agent_harness/apps/acp-sdk/pkg/connection"
+	"github.com/charlesstandafer/gogo_agent_harness/apps/acp-sdk/pkg/schema"
+	"github.com/charlesstandafer/gogo_agent_harness/apps/acp-sdk/pkg/transport"
 )
 
 // Client defines the interface that an ACP Client must implement.

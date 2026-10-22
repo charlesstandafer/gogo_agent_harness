@@ -1,14 +1,22 @@
 {
-  "protocolVersion": 1,
-  "agentCapabilities": {
-    "loadSession": true,
-    "mcpCapabilities": {},
-    "promptCapabilities": {
-      "image": true,
-      "audio": true,
-      "embeddedContext": true
-    },
-    "sessionCapabilities": {}
+  "protocolVersion": 2,
+  "info": {
+    "name": "test-agent",
+    "version": "1.0.0"
   },
-  "authMethods": []
+  "capabilities": {
+    "session": {
+      "prompt": {
+        "image": {},
+        "audio": {}
+      }
+    }
+  },
+  "authMethods": [
+    {
+      "type": "agent",
+      "methodId": "oauth",
+      "name": "OAuth Login"
+    }
+  ]
 }

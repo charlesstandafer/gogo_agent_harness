@@ -5,8 +5,8 @@ import (
 	"io"
 	"os"
 
-	"github.com/agentclientprotocol/go-sdk/pkg/connection"
-	"github.com/agentclientprotocol/go-sdk/pkg/transport"
+	"github.com/charlesstandafer/gogo_agent_harness/apps/acp-sdk/pkg/connection"
+	"github.com/charlesstandafer/gogo_agent_harness/apps/acp-sdk/pkg/transport"
 )
 
 // DefaultStdioBufferLimitBytes matches the 50MB buffer limit used by ACP Python.

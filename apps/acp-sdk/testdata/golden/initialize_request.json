@@ -1,9 +1,12 @@
 {
-  "protocolVersion": 1,
-  "clientCapabilities": {
-    "fs": {
-      "readTextFile": true,
-      "writeTextFile": true
-    }
+  "protocolVersion": 2,
+  "info": {
+    "name": "test-client",
+    "version": "1.0.0"
+  },
+  "capabilities": {
+    "positionEncodings": [
+      "utf-16"
+    ]
   }
 }

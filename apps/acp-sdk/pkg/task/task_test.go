@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentclientprotocol/go-sdk/pkg/task"
+	"github.com/charlesstandafer/gogo_agent_harness/apps/acp-sdk/pkg/task"
 )
 
 func TestTaskSupervisor(t *testing.T) {
