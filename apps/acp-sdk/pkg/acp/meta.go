@@ -47,17 +47,8 @@ const (
 	MethodCancelRequest = schema.MethodCancelRequest
 )
 
-// Deprecated v1 method names kept for transitional compatibility.
+// Deprecated auth v1 aliases kept for transitional compatibility.
 const (
-	MethodAuthenticate        = schema.MethodAuthenticate
-	MethodLogout              = schema.MethodLogout
-	MethodSessionLoad         = schema.MethodSessionLoad
-	MethodSessionSetMode      = schema.MethodSessionSetMode
-	MethodFsWriteTextFile     = schema.MethodFsWriteTextFile
-	MethodFsReadTextFile      = schema.MethodFsReadTextFile
-	MethodTerminalCreate      = schema.MethodTerminalCreate
-	MethodTerminalOutput      = schema.MethodTerminalOutput
-	MethodTerminalRelease     = schema.MethodTerminalRelease
-	MethodTerminalWaitForExit = schema.MethodTerminalWaitForExit
-	MethodTerminalKill        = schema.MethodTerminalKill
+	MethodAuthenticate = schema.MethodAuthenticate
+	MethodLogout       = schema.MethodLogout
 )

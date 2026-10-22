@@ -48,17 +48,8 @@ const (
 	MethodCancelRequest = "$/cancel_request"
 )
 
-// Deprecated v1 method names kept for transitional compatibility.
+// Deprecated auth v1 aliases kept for backward compatibility.
 const (
-	MethodAuthenticate        = "authenticate"
-	MethodLogout              = "logout"
-	MethodSessionLoad         = "session/load"
-	MethodSessionSetMode      = "session/set_mode"
-	MethodFsWriteTextFile     = "fs/write_text_file"
-	MethodFsReadTextFile      = "fs/read_text_file"
-	MethodTerminalCreate      = "terminal/create"
-	MethodTerminalOutput      = "terminal/output"
-	MethodTerminalRelease     = "terminal/release"
-	MethodTerminalWaitForExit = "terminal/wait_for_exit"
-	MethodTerminalKill        = "terminal/kill"
+	MethodAuthenticate = "authenticate"
+	MethodLogout       = "logout"
 )

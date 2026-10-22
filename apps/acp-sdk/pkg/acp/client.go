@@ -15,15 +15,6 @@ import (
 type Client interface {
 	RequestPermission(ctx context.Context, params schema.RequestPermissionRequest) (*schema.RequestPermissionResponse, error)
 	SessionUpdate(ctx context.Context, params schema.SessionNotification) error
-	WriteTextFile(ctx context.Context, params schema.WriteTextFileRequest) (*schema.WriteTextFileResponse, error)
-	ReadTextFile(ctx context.Context, params schema.ReadTextFileRequest) (*schema.ReadTextFileResponse, error)
-
-	// Terminal
-	CreateTerminal(ctx context.Context, params schema.CreateTerminalRequest) (*schema.CreateTerminalResponse, error)
-	TerminalOutput(ctx context.Context, params schema.TerminalOutputRequest) (*schema.TerminalOutputResponse, error)
-	ReleaseTerminal(ctx context.Context, params schema.ReleaseTerminalRequest) (*schema.ReleaseTerminalResponse, error)
-	WaitForTerminalExit(ctx context.Context, params schema.WaitForTerminalExitRequest) (*schema.WaitForTerminalExitResponse, error)
-	KillTerminal(ctx context.Context, params schema.KillTerminalRequest) (*schema.KillTerminalResponse, error)
 
 	// MCP
 	ConnectMcp(ctx context.Context, params schema.ConnectMcpRequest) (*schema.ConnectMcpResponse, error)
@@ -55,27 +46,6 @@ func (UnimplementedClient) RequestPermission(ctx context.Context, params schema.
 }
 func (UnimplementedClient) SessionUpdate(ctx context.Context, params schema.SessionNotification) error {
 	return nil
-}
-func (UnimplementedClient) WriteTextFile(ctx context.Context, params schema.WriteTextFileRequest) (*schema.WriteTextFileResponse, error) {
-	return nil, connection.ErrMethodNotFound
-}
-func (UnimplementedClient) ReadTextFile(ctx context.Context, params schema.ReadTextFileRequest) (*schema.ReadTextFileResponse, error) {
-	return nil, connection.ErrMethodNotFound
-}
-func (UnimplementedClient) CreateTerminal(ctx context.Context, params schema.CreateTerminalRequest) (*schema.CreateTerminalResponse, error) {
-	return nil, connection.ErrMethodNotFound
-}
-func (UnimplementedClient) TerminalOutput(ctx context.Context, params schema.TerminalOutputRequest) (*schema.TerminalOutputResponse, error) {
-	return nil, connection.ErrMethodNotFound
-}
-func (UnimplementedClient) ReleaseTerminal(ctx context.Context, params schema.ReleaseTerminalRequest) (*schema.ReleaseTerminalResponse, error) {
-	return nil, connection.ErrMethodNotFound
-}
-func (UnimplementedClient) WaitForTerminalExit(ctx context.Context, params schema.WaitForTerminalExitRequest) (*schema.WaitForTerminalExitResponse, error) {
-	return nil, connection.ErrMethodNotFound
-}
-func (UnimplementedClient) KillTerminal(ctx context.Context, params schema.KillTerminalRequest) (*schema.KillTerminalResponse, error) {
-	return nil, connection.ErrMethodNotFound
 }
 func (UnimplementedClient) ConnectMcp(ctx context.Context, params schema.ConnectMcpRequest) (*schema.ConnectMcpResponse, error) {
 	return nil, connection.ErrMethodNotFound
@@ -217,54 +187,6 @@ func (c *ClientSideConnection) dispatchMethod(ctx context.Context, method string
 		}
 		return c.client.RequestPermission(ctx, p)
 
-	case MethodFsWriteTextFile:
-		var p schema.WriteTextFileRequest
-		if err := decodeParams(raw, &p); err != nil {
-			return nil, err
-		}
-		return c.client.WriteTextFile(ctx, p)
-
-	case MethodFsReadTextFile:
-		var p schema.ReadTextFileRequest
-		if err := decodeParams(raw, &p); err != nil {
-			return nil, err
-		}
-		return c.client.ReadTextFile(ctx, p)
-
-	case MethodTerminalCreate:
-		var p schema.CreateTerminalRequest
-		if err := decodeParams(raw, &p); err != nil {
-			return nil, err
-		}
-		return c.client.CreateTerminal(ctx, p)
-
-	case MethodTerminalOutput:
-		var p schema.TerminalOutputRequest
-		if err := decodeParams(raw, &p); err != nil {
-			return nil, err
-		}
-		return c.client.TerminalOutput(ctx, p)
-
-	case MethodTerminalRelease:
-		var p schema.ReleaseTerminalRequest
-		if err := decodeParams(raw, &p); err != nil {
-			return nil, err
-		}
-		return c.client.ReleaseTerminal(ctx, p)
-
-	case MethodTerminalWaitForExit:
-		var p schema.WaitForTerminalExitRequest
-		if err := decodeParams(raw, &p); err != nil {
-			return nil, err
-		}
-		return c.client.WaitForTerminalExit(ctx, p)
-
-	case MethodTerminalKill:
-		var p schema.KillTerminalRequest
-		if err := decodeParams(raw, &p); err != nil {
-			return nil, err
-		}
-		return c.client.KillTerminal(ctx, p)
 
 	case MethodMcpConnect:
 		var p schema.ConnectMcpRequest
@@ -388,21 +310,6 @@ func (c *ClientSideConnection) NewSession(ctx context.Context, params schema.New
 	return &resp, nil
 }
 
-func (c *ClientSideConnection) LoadSession(ctx context.Context, params schema.LoadSessionRequest) (*schema.LoadSessionResponse, error) {
-	raw, err := c.conn.SendRequest(ctx, MethodSessionLoad, params)
-	if err != nil {
-		return nil, err
-	}
-	if len(raw) == 0 || string(raw) == "null" {
-		return nil, nil
-	}
-	var resp schema.LoadSessionResponse
-	if err := json.Unmarshal(raw, &resp); err != nil {
-		return nil, fmt.Errorf("unmarshal LoadSessionResponse: %w", err)
-	}
-	return &resp, nil
-}
-
 func (c *ClientSideConnection) ListSessions(ctx context.Context, params schema.ListSessionsRequest) (*schema.ListSessionsResponse, error) {
 	raw, err := c.conn.SendRequest(ctx, MethodSessionList, params)
 	if err != nil {
@@ -411,21 +318,6 @@ func (c *ClientSideConnection) ListSessions(ctx context.Context, params schema.L
 	var resp schema.ListSessionsResponse
 	if err := json.Unmarshal(raw, &resp); err != nil {
 		return nil, fmt.Errorf("unmarshal ListSessionsResponse: %w", err)
-	}
-	return &resp, nil
-}
-
-func (c *ClientSideConnection) SetSessionMode(ctx context.Context, params schema.SetSessionModeRequest) (*schema.SetSessionModeResponse, error) {
-	raw, err := c.conn.SendRequest(ctx, MethodSessionSetMode, params)
-	if err != nil {
-		return nil, err
-	}
-	if len(raw) == 0 || string(raw) == "null" {
-		return nil, nil
-	}
-	var resp schema.SetSessionModeResponse
-	if err := json.Unmarshal(raw, &resp); err != nil {
-		return nil, fmt.Errorf("unmarshal SetSessionModeResponse: %w", err)
 	}
 	return &resp, nil
 }

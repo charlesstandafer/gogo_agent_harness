@@ -176,11 +176,13 @@ The schema layer must be pruned of obsolete v1 structures (`fs/*`, `terminal/*` 
 
 ---
 
-### Task 1.4: Purge Obsolete v1 Schemas & Update Session Config / Elicitation
+### Task 1.4: Purge Obsolete v1 Schemas & Update Session Config / Elicitation [COMPLETED]
 * **Target Files**:
   * [apps/acp-sdk/pkg/schema/session.go](file:///home/jarl-charles/PycharmProjects/gogo_agent_harness/apps/acp-sdk/pkg/schema/session.go)
   * [apps/acp-sdk/pkg/schema/elicitation.go](file:///home/jarl-charles/PycharmProjects/gogo_agent_harness/apps/acp-sdk/pkg/schema/elicitation.go)
-  * Delete `apps/acp-sdk/pkg/schema/fs.go` (obsolete).
+  * [apps/acp-sdk/pkg/schema/elicitation_test.go](file:///home/jarl-charles/PycharmProjects/gogo_agent_harness/apps/acp-sdk/pkg/schema/elicitation_test.go)
+  * Deleted `apps/acp-sdk/pkg/schema/fs.go` (obsolete).
+  * Deleted `apps/acp-sdk/pkg/schema/terminal.go` (obsolete).
 * **Python Equivalent**:
   * `python-sdk/schema/v2/schema.json#/$defs/SetSessionConfigOptionRequest`
   * `python-sdk/schema/v2/schema.json#/$defs/CreateElicitationRequest`

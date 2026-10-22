@@ -1,5 +1,7 @@
 package schema
 
+import "errors"
+
 // NewSessionRequest is the payload for the "session/new" RPC request.
 type NewSessionRequest struct {
 	Cwd                   string         `json:"cwd"`
@@ -11,20 +13,6 @@ type NewSessionRequest struct {
 // NewSessionResponse is the response to "session/new".
 type NewSessionResponse struct {
 	SessionID string         `json:"sessionId"`
-	FieldMeta map[string]any `json:"_meta,omitempty"`
-}
-
-// LoadSessionRequest is the payload for the "session/load" RPC request.
-type LoadSessionRequest struct {
-	Cwd                   string         `json:"cwd"`
-	SessionID             string         `json:"sessionId"`
-	AdditionalDirectories []string       `json:"additionalDirectories,omitempty"`
-	McpServers            []AnyMcpServer `json:"mcpServers,omitempty"`
-	FieldMeta             map[string]any `json:"_meta,omitempty"`
-}
-
-// LoadSessionResponse is the response to "session/load".
-type LoadSessionResponse struct {
 	FieldMeta map[string]any `json:"_meta,omitempty"`
 }
 
@@ -66,12 +54,20 @@ type ForkSessionResponse struct {
 	FieldMeta map[string]any `json:"_meta,omitempty"`
 }
 
+// ReplayFrom describes where conversation replay should begin when resuming.
+type ReplayFrom struct {
+	Type      string         `json:"type"` // "start" or custom
+	Cursor    string         `json:"cursor,omitempty"`
+	FieldMeta map[string]any `json:"_meta,omitempty"`
+}
+
 // ResumeSessionRequest is the payload for the "session/resume" RPC request.
 type ResumeSessionRequest struct {
 	SessionID             string         `json:"sessionId"`
 	Cwd                   string         `json:"cwd"`
 	AdditionalDirectories []string       `json:"additionalDirectories,omitempty"`
 	McpServers            []AnyMcpServer `json:"mcpServers,omitempty"`
+	ReplayFrom            *ReplayFrom    `json:"replayFrom,omitempty"`
 	FieldMeta             map[string]any `json:"_meta,omitempty"`
 }
 
@@ -102,18 +98,6 @@ type DeleteSessionResponse struct {
 	FieldMeta map[string]any `json:"_meta,omitempty"`
 }
 
-// SetSessionModeRequest is the payload for the "session/set_mode" RPC request.
-type SetSessionModeRequest struct {
-	SessionID string         `json:"sessionId"`
-	ModeID    string         `json:"modeId"`
-	FieldMeta map[string]any `json:"_meta,omitempty"`
-}
-
-// SetSessionModeResponse is the response to "session/set_mode".
-type SetSessionModeResponse struct {
-	FieldMeta map[string]any `json:"_meta,omitempty"`
-}
-
 // SelectOption represents an option in a select config item.
 type SelectOption struct {
 	Name        string         `json:"name"`
@@ -138,12 +122,24 @@ type ConfigOption struct {
 type SetSessionConfigOptionRequest struct {
 	SessionID string         `json:"sessionId"`
 	ConfigID  string         `json:"configId"`
-	Value     any            `json:"value"` // string or bool
+	Type      string         `json:"type,omitempty"` // "id", "boolean", or custom vendor string
+	Value     any            `json:"value"`          // string for "id", bool for "boolean"
 	FieldMeta map[string]any `json:"_meta,omitempty"`
+}
+
+// Validate checks that required fields are present.
+func (r SetSessionConfigOptionRequest) Validate() error {
+	if r.SessionID == "" {
+		return errors.New("sessionId is required")
+	}
+	if r.ConfigID == "" {
+		return errors.New("configId is required")
+	}
+	return nil
 }
 
 // SetSessionConfigOptionResponse is the response to "session/set_config_option".
 type SetSessionConfigOptionResponse struct {
-	ConfigOptions []ConfigOption `json:"configOptions,omitempty"`
+	ConfigOptions []ConfigOption `json:"configOptions"`
 	FieldMeta     map[string]any `json:"_meta,omitempty"`
 }

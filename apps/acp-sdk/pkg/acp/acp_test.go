@@ -53,10 +53,11 @@ func (a *mockAgent) Prompt(ctx context.Context, req schema.PromptRequest) (*sche
 		},
 	})
 
-	// Perform a file read on the client
-	readResp, err := a.conn.ReadTextFile(ctx, schema.ReadTextFileRequest{
+	// Perform an elicitation on the client (reverse Agent -> Client RPC)
+	elResp, err := a.conn.CreateElicitation(ctx, schema.CreateElicitationRequest{
 		SessionID: req.SessionID,
-		Path:      "/workspace/foo.txt",
+		Message:   "Confirm access",
+		Mode:      schema.ElicitationModeForm,
 	})
 	if err != nil {
 		return nil, err
@@ -65,7 +66,7 @@ func (a *mockAgent) Prompt(ctx context.Context, req schema.PromptRequest) (*sche
 	return &schema.PromptResponse{
 		MessageID: "msg-123",
 		FieldMeta: map[string]any{
-			"readContent": readResp.Content,
+			"confirmed": elResp.Content["confirmed"],
 		},
 	}, nil
 }
@@ -80,10 +81,11 @@ func (c *mockClient) SessionUpdate(ctx context.Context, notif schema.SessionNoti
 	return nil
 }
 
-func (c *mockClient) ReadTextFile(ctx context.Context, req schema.ReadTextFileRequest) (*schema.ReadTextFileResponse, error) {
-	return &schema.ReadTextFileResponse{
-		Content: "file contents of " + req.Path,
-	}, nil
+func (c *mockClient) CreateElicitation(ctx context.Context, req schema.CreateElicitationRequest) (*schema.CreateElicitationResponse, error) {
+	resp := schema.NewAcceptElicitationResponse(map[string]any{
+		"confirmed": true,
+	})
+	return &resp, nil
 }
 
 func TestAgentClientRoundTrip(t *testing.T) {
@@ -149,8 +151,8 @@ func TestAgentClientRoundTrip(t *testing.T) {
 		t.Errorf("Expected MessageID msg-123, got %s", promptResp.MessageID)
 	}
 
-	if promptResp.FieldMeta["readContent"] != "file contents of /workspace/foo.txt" {
-		t.Errorf("Expected reverse readContent, got %v", promptResp.FieldMeta["readContent"])
+	if promptResp.FieldMeta["confirmed"] != true {
+		t.Errorf("Expected reverse confirmed true, got %v", promptResp.FieldMeta["confirmed"])
 	}
 
 	// 4. Verify SessionUpdate received

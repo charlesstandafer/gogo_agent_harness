@@ -19,9 +19,7 @@ type Agent interface {
 
 	// Session Management
 	NewSession(ctx context.Context, params schema.NewSessionRequest) (*schema.NewSessionResponse, error)
-	LoadSession(ctx context.Context, params schema.LoadSessionRequest) (*schema.LoadSessionResponse, error)
 	ListSessions(ctx context.Context, params schema.ListSessionsRequest) (*schema.ListSessionsResponse, error)
-	SetSessionMode(ctx context.Context, params schema.SetSessionModeRequest) (*schema.SetSessionModeResponse, error)
 	SetConfigOption(ctx context.Context, params schema.SetSessionConfigOptionRequest) (*schema.SetSessionConfigOptionResponse, error)
 	Prompt(ctx context.Context, params schema.PromptRequest) (*schema.PromptResponse, error)
 	Cancel(ctx context.Context, params schema.CancelNotification) error
@@ -80,13 +78,7 @@ func (UnimplementedAgent) Logout(ctx context.Context, params schema.LogoutReques
 func (UnimplementedAgent) NewSession(ctx context.Context, params schema.NewSessionRequest) (*schema.NewSessionResponse, error) {
 	return nil, connection.ErrMethodNotFound
 }
-func (UnimplementedAgent) LoadSession(ctx context.Context, params schema.LoadSessionRequest) (*schema.LoadSessionResponse, error) {
-	return nil, connection.ErrMethodNotFound
-}
 func (UnimplementedAgent) ListSessions(ctx context.Context, params schema.ListSessionsRequest) (*schema.ListSessionsResponse, error) {
-	return nil, connection.ErrMethodNotFound
-}
-func (UnimplementedAgent) SetSessionMode(ctx context.Context, params schema.SetSessionModeRequest) (*schema.SetSessionModeResponse, error) {
 	return nil, connection.ErrMethodNotFound
 }
 func (UnimplementedAgent) SetConfigOption(ctx context.Context, params schema.SetSessionConfigOptionRequest) (*schema.SetSessionConfigOptionResponse, error) {
@@ -238,26 +230,12 @@ func (a *AgentSideConnection) dispatchMethod(ctx context.Context, method string,
 		}
 		return a.agent.NewSession(ctx, p)
 
-	case MethodSessionLoad:
-		var p schema.LoadSessionRequest
-		if err := decodeParams(raw, &p); err != nil {
-			return nil, err
-		}
-		return a.agent.LoadSession(ctx, p)
-
 	case MethodSessionList:
 		var p schema.ListSessionsRequest
 		if err := decodeParams(raw, &p); err != nil {
 			return nil, err
 		}
 		return a.agent.ListSessions(ctx, p)
-
-	case MethodSessionSetMode:
-		var p schema.SetSessionModeRequest
-		if err := decodeParams(raw, &p); err != nil {
-			return nil, err
-		}
-		return a.agent.SetSessionMode(ctx, p)
 
 	case MethodSessionSetConfigOption:
 		var p schema.SetSessionConfigOptionRequest
@@ -443,98 +421,6 @@ func (a *AgentSideConnection) SessionUpdate(ctx context.Context, notif schema.Se
 	return a.conn.SendNotification(ctx, MethodSessionUpdate, notif)
 }
 
-func (a *AgentSideConnection) WriteTextFile(ctx context.Context, params schema.WriteTextFileRequest) (*schema.WriteTextFileResponse, error) {
-	raw, err := a.conn.SendRequest(ctx, MethodFsWriteTextFile, params)
-	if err != nil {
-		return nil, err
-	}
-	if len(raw) == 0 || string(raw) == "null" {
-		return nil, nil
-	}
-	var resp schema.WriteTextFileResponse
-	if err := json.Unmarshal(raw, &resp); err != nil {
-		return nil, fmt.Errorf("unmarshal WriteTextFileResponse: %w", err)
-	}
-	return &resp, nil
-}
-
-func (a *AgentSideConnection) ReadTextFile(ctx context.Context, params schema.ReadTextFileRequest) (*schema.ReadTextFileResponse, error) {
-	raw, err := a.conn.SendRequest(ctx, MethodFsReadTextFile, params)
-	if err != nil {
-		return nil, err
-	}
-	var resp schema.ReadTextFileResponse
-	if err := json.Unmarshal(raw, &resp); err != nil {
-		return nil, fmt.Errorf("unmarshal ReadTextFileResponse: %w", err)
-	}
-	return &resp, nil
-}
-
-func (a *AgentSideConnection) CreateTerminal(ctx context.Context, params schema.CreateTerminalRequest) (*schema.CreateTerminalResponse, error) {
-	raw, err := a.conn.SendRequest(ctx, MethodTerminalCreate, params)
-	if err != nil {
-		return nil, err
-	}
-	var resp schema.CreateTerminalResponse
-	if err := json.Unmarshal(raw, &resp); err != nil {
-		return nil, fmt.Errorf("unmarshal CreateTerminalResponse: %w", err)
-	}
-	return &resp, nil
-}
-
-func (a *AgentSideConnection) TerminalOutput(ctx context.Context, params schema.TerminalOutputRequest) (*schema.TerminalOutputResponse, error) {
-	raw, err := a.conn.SendRequest(ctx, MethodTerminalOutput, params)
-	if err != nil {
-		return nil, err
-	}
-	var resp schema.TerminalOutputResponse
-	if err := json.Unmarshal(raw, &resp); err != nil {
-		return nil, fmt.Errorf("unmarshal TerminalOutputResponse: %w", err)
-	}
-	return &resp, nil
-}
-
-func (a *AgentSideConnection) ReleaseTerminal(ctx context.Context, params schema.ReleaseTerminalRequest) (*schema.ReleaseTerminalResponse, error) {
-	raw, err := a.conn.SendRequest(ctx, MethodTerminalRelease, params)
-	if err != nil {
-		return nil, err
-	}
-	if len(raw) == 0 || string(raw) == "null" {
-		return nil, nil
-	}
-	var resp schema.ReleaseTerminalResponse
-	if err := json.Unmarshal(raw, &resp); err != nil {
-		return nil, fmt.Errorf("unmarshal ReleaseTerminalResponse: %w", err)
-	}
-	return &resp, nil
-}
-
-func (a *AgentSideConnection) WaitForTerminalExit(ctx context.Context, params schema.WaitForTerminalExitRequest) (*schema.WaitForTerminalExitResponse, error) {
-	raw, err := a.conn.SendRequest(ctx, MethodTerminalWaitForExit, params)
-	if err != nil {
-		return nil, err
-	}
-	var resp schema.WaitForTerminalExitResponse
-	if err := json.Unmarshal(raw, &resp); err != nil {
-		return nil, fmt.Errorf("unmarshal WaitForTerminalExitResponse: %w", err)
-	}
-	return &resp, nil
-}
-
-func (a *AgentSideConnection) KillTerminal(ctx context.Context, params schema.KillTerminalRequest) (*schema.KillTerminalResponse, error) {
-	raw, err := a.conn.SendRequest(ctx, MethodTerminalKill, params)
-	if err != nil {
-		return nil, err
-	}
-	if len(raw) == 0 || string(raw) == "null" {
-		return nil, nil
-	}
-	var resp schema.KillTerminalResponse
-	if err := json.Unmarshal(raw, &resp); err != nil {
-		return nil, fmt.Errorf("unmarshal KillTerminalResponse: %w", err)
-	}
-	return &resp, nil
-}
 
 func (a *AgentSideConnection) ConnectMcp(ctx context.Context, params schema.ConnectMcpRequest) (*schema.ConnectMcpResponse, error) {
 	raw, err := a.conn.SendRequest(ctx, MethodMcpConnect, params)
