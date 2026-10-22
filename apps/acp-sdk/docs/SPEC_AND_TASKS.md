@@ -123,9 +123,10 @@ The schema layer must be pruned of obsolete v1 structures (`fs/*`, `terminal/*` 
 
 ---
 
-### Task 1.3: Polymorphic Session Update Engine
+### Task 1.3: Polymorphic Session Update Engine [COMPLETED]
 * **Target Files**:
   * [apps/acp-sdk/pkg/schema/updates.go](file:///home/jarl-charles/PycharmProjects/gogo_agent_harness/apps/acp-sdk/pkg/schema/updates.go)
+  * [apps/acp-sdk/pkg/schema/updates_test.go](file:///home/jarl-charles/PycharmProjects/gogo_agent_harness/apps/acp-sdk/pkg/schema/updates_test.go)
 * **Python Equivalent**:
   * `python-sdk/schema/v2/schema.json#/$defs/SessionUpdate`
   * `python-sdk/schema/v2/schema.json#/$defs/StateUpdate`
