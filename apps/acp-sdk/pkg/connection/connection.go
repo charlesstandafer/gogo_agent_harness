@@ -1,0 +1,435 @@
+package connection
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/agentclientprotocol/go-sdk/pkg/schema"
+	"github.com/agentclientprotocol/go-sdk/pkg/task"
+	"github.com/agentclientprotocol/go-sdk/pkg/transport"
+)
+
+// StreamDirection indicates whether a message is incoming or outgoing.
+type StreamDirection string
+
+const (
+	StreamDirectionIncoming StreamDirection = "incoming"
+	StreamDirectionOutgoing StreamDirection = "outgoing"
+)
+
+// StreamEvent represents an observed JSON-RPC message.
+type StreamEvent struct {
+	Direction StreamDirection
+	Message   map[string]any
+}
+
+// StreamObserver receives observed JSON-RPC messages for debugging or telemetry.
+type StreamObserver func(event StreamEvent)
+
+// MethodHandler handles incoming JSON-RPC requests that expect a response.
+type MethodHandler func(ctx context.Context, method string, params json.RawMessage) (any, error)
+
+// NotificationHandler handles incoming JSON-RPC notifications.
+type NotificationHandler func(ctx context.Context, method string, params json.RawMessage) error
+
+type jsonrpcMessage struct {
+	JSONRPC string           `json:"jsonrpc"`
+	ID      *json.RawMessage `json:"id,omitempty"`
+	Method  string           `json:"method,omitempty"`
+	Params  json.RawMessage  `json:"params,omitempty"`
+	Result  json.RawMessage  `json:"result,omitempty"`
+	Error   *RequestError    `json:"error,omitempty"`
+}
+
+type responseOutcome struct {
+	result json.RawMessage
+	err    *RequestError
+}
+
+// ConnectionOption configures a Connection.
+type ConnectionOption func(*Connection)
+
+// WithObserver adds a stream observer to the Connection.
+func WithObserver(observer StreamObserver) ConnectionOption {
+	return func(c *Connection) {
+		if observer != nil {
+			c.observers = append(c.observers, observer)
+		}
+	}
+}
+
+// Connection implements a full bidirectional JSON-RPC 2.0 connection
+// with supervisor-governed task lifecycles and cancellation propagation.
+type Connection struct {
+	transport           transport.Transport
+	supervisor          *task.TaskSupervisor
+	nextRequestID       atomic.Int64
+	pendingMu           sync.Mutex
+	pending             map[string]chan responseOutcome
+	incomingMu          sync.Mutex
+	incomingCancels     map[string]context.CancelFunc
+	observersMu         sync.RWMutex
+	observers           []StreamObserver
+	methodHandler       MethodHandler
+	notificationHandler NotificationHandler
+
+	closed    atomic.Bool
+	closeOnce sync.Once
+}
+
+// NewConnection creates a new Connection over the given transport.
+func NewConnection(tr transport.Transport, methodH MethodHandler, notifH NotificationHandler, opts ...ConnectionOption) *Connection {
+	sup := task.NewTaskSupervisor("acp.Connection", context.Background())
+	c := &Connection{
+		transport:           tr,
+		supervisor:          sup,
+		pending:             make(map[string]chan responseOutcome),
+		incomingCancels:     make(map[string]context.CancelFunc),
+		methodHandler:       methodH,
+		notificationHandler: notifH,
+	}
+
+	for _, opt := range opts {
+		opt(c)
+	}
+
+	_, _ = sup.Go(c.receiveLoop)
+	return c
+}
+
+// AddObserver registers a stream observer to monitor incoming and outgoing wire messages.
+func (c *Connection) AddObserver(observer StreamObserver) {
+	if observer == nil {
+		return
+	}
+	c.observersMu.Lock()
+	defer c.observersMu.Unlock()
+	c.observers = append(c.observers, observer)
+}
+
+func (c *Connection) notifyObservers(dir StreamDirection, raw []byte) {
+	c.observersMu.RLock()
+	if len(c.observers) == 0 {
+		c.observersMu.RUnlock()
+		return
+	}
+	observers := make([]StreamObserver, len(c.observers))
+	copy(observers, c.observers)
+	c.observersMu.RUnlock()
+
+	var msg map[string]any
+	if err := json.Unmarshal(raw, &msg); err != nil {
+		return
+	}
+
+	event := StreamEvent{
+		Direction: dir,
+		Message:   msg,
+	}
+
+	for _, obs := range observers {
+		obs(event)
+	}
+}
+
+// SendRequest sends a JSON-RPC request and blocks until a response is received or ctx is cancelled.
+// If ctx is cancelled before the response arrives, a $/cancel_request notification is automatically sent.
+func (c *Connection) SendRequest(ctx context.Context, method string, params any) (json.RawMessage, error) {
+	if c.closed.Load() {
+		return nil, ErrConnectionClosed
+	}
+
+	idNum := c.nextRequestID.Add(1)
+	idBytes, _ := json.Marshal(idNum)
+	rawID := json.RawMessage(idBytes)
+	idKey := string(rawID)
+
+	var paramsBytes json.RawMessage
+	if params != nil {
+		b, err := json.Marshal(params)
+		if err != nil {
+			return nil, fmt.Errorf("marshal params: %w", err)
+		}
+		paramsBytes = b
+	}
+
+	msg := jsonrpcMessage{
+		JSONRPC: "2.0",
+		ID:      &rawID,
+		Method:  method,
+		Params:  paramsBytes,
+	}
+
+	msgBytes, err := json.Marshal(msg)
+	if err != nil {
+		return nil, fmt.Errorf("marshal request: %w", err)
+	}
+
+	respChan := make(chan responseOutcome, 1)
+
+	c.pendingMu.Lock()
+	if c.closed.Load() {
+		c.pendingMu.Unlock()
+		return nil, ErrConnectionClosed
+	}
+	c.pending[idKey] = respChan
+	c.pendingMu.Unlock()
+
+	if err := c.transport.Send(ctx, msgBytes); err != nil {
+		c.pendingMu.Lock()
+		delete(c.pending, idKey)
+		c.pendingMu.Unlock()
+		return nil, err
+	}
+
+	c.notifyObservers(StreamDirectionOutgoing, msgBytes)
+
+	select {
+	case <-ctx.Done():
+		c.pendingMu.Lock()
+		_, stillPending := c.pending[idKey]
+		delete(c.pending, idKey)
+		c.pendingMu.Unlock()
+
+		if stillPending {
+			// Notify peer to cancel execution of this request
+			_ = c.SendNotification(context.Background(), schema.MethodCancelRequest, map[string]any{
+				"requestId": idNum,
+			})
+		}
+		return nil, ctx.Err()
+
+	case <-c.supervisor.Context().Done():
+		c.pendingMu.Lock()
+		delete(c.pending, idKey)
+		c.pendingMu.Unlock()
+		return nil, ErrConnectionClosed
+
+	case outcome, ok := <-respChan:
+		if !ok {
+			return nil, ErrConnectionClosed
+		}
+		if outcome.err != nil {
+			return nil, outcome.err
+		}
+		return outcome.result, nil
+	}
+}
+
+// SendNotification sends a JSON-RPC notification without expecting a response.
+func (c *Connection) SendNotification(ctx context.Context, method string, params any) error {
+	if c.closed.Load() {
+		return ErrConnectionClosed
+	}
+
+	var paramsBytes json.RawMessage
+	if params != nil {
+		b, err := json.Marshal(params)
+		if err != nil {
+			return fmt.Errorf("marshal params: %w", err)
+		}
+		paramsBytes = b
+	}
+
+	msg := jsonrpcMessage{
+		JSONRPC: "2.0",
+		Method:  method,
+		Params:  paramsBytes,
+	}
+
+	msgBytes, err := json.Marshal(msg)
+	if err != nil {
+		return fmt.Errorf("marshal notification: %w", err)
+	}
+
+	if err := c.transport.Send(ctx, msgBytes); err != nil {
+		return err
+	}
+
+	c.notifyObservers(StreamDirectionOutgoing, msgBytes)
+	return nil
+}
+
+func (c *Connection) receiveLoop(ctx context.Context) error {
+	defer c.cleanupOnDisconnect()
+
+	for {
+		raw, err := c.transport.Receive(ctx)
+		if err != nil {
+			return err
+		}
+
+		c.notifyObservers(StreamDirectionIncoming, raw)
+
+		var msg jsonrpcMessage
+		if err := json.Unmarshal(raw, &msg); err != nil {
+			continue
+		}
+
+		c.processMessage(msg)
+	}
+}
+
+func (c *Connection) cleanupOnDisconnect() {
+	c.closeOnce.Do(func() {
+		c.closed.Store(true)
+		_ = c.transport.Close()
+
+		c.pendingMu.Lock()
+		for _, ch := range c.pending {
+			close(ch)
+		}
+		c.pending = make(map[string]chan responseOutcome)
+		c.pendingMu.Unlock()
+	})
+}
+
+// Close gracefully closes the connection, terminating background loops and pending requests.
+func (c *Connection) Close() error {
+	var transportErr error
+	c.closeOnce.Do(func() {
+		c.closed.Store(true)
+
+		// 1. Close transport first so any blocking read in receiveLoop unblocks immediately
+		transportErr = c.transport.Close()
+
+		// 2. Shutdown supervisor to cleanly cancel all running tasks
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = c.supervisor.Shutdown(shutdownCtx)
+
+		// 3. Reject all pending requests
+		c.pendingMu.Lock()
+		for _, ch := range c.pending {
+			close(ch)
+		}
+		c.pending = make(map[string]chan responseOutcome)
+		c.pendingMu.Unlock()
+	})
+
+	return transportErr
+}
+
+func (c *Connection) processMessage(msg jsonrpcMessage) {
+	// 1. Cancel request notification
+	if msg.Method == schema.MethodCancelRequest && msg.ID == nil {
+		c.handleCancelRequest(msg.Params)
+		return
+	}
+
+	// 2. Incoming request
+	if msg.Method != "" && msg.ID != nil {
+		idKey := string(*msg.ID)
+
+		_, _ = c.supervisor.Go(func(ctx context.Context) error {
+			reqCtx, cancel := context.WithCancel(ctx)
+			c.incomingMu.Lock()
+			c.incomingCancels[idKey] = cancel
+			c.incomingMu.Unlock()
+
+			defer func() {
+				c.incomingMu.Lock()
+				delete(c.incomingCancels, idKey)
+				c.incomingMu.Unlock()
+				cancel()
+			}()
+
+			var resp jsonrpcMessage
+			resp.JSONRPC = "2.0"
+			resp.ID = msg.ID
+
+			if c.methodHandler == nil {
+				resp.Error = NewMethodNotFoundError(msg.Method)
+			} else {
+				res, err := c.methodHandler(reqCtx, msg.Method, msg.Params)
+				if reqCtx.Err() != nil {
+					resp.Error = NewRequestCancelledError()
+				} else if err != nil {
+					var reqErr *RequestError
+					if errors.As(err, &reqErr) {
+						resp.Error = reqErr
+					} else {
+						resp.Error = NewInternalError(err.Error())
+					}
+				} else {
+					resBytes, err := json.Marshal(res)
+					if err != nil {
+						resp.Error = NewInternalError(fmt.Sprintf("marshal result: %v", err))
+					} else {
+						resp.Result = resBytes
+					}
+				}
+			}
+
+			respBytes, err := json.Marshal(resp)
+			if err == nil && !c.closed.Load() {
+				_ = c.transport.Send(context.Background(), respBytes)
+				c.notifyObservers(StreamDirectionOutgoing, respBytes)
+			}
+			return nil
+		})
+		return
+	}
+
+	// 3. Incoming notification
+	if msg.Method != "" && msg.ID == nil {
+		if c.notificationHandler != nil {
+			_, _ = c.supervisor.Go(func(notifCtx context.Context) error {
+				return c.notificationHandler(notifCtx, msg.Method, msg.Params)
+			})
+		}
+		return
+	}
+
+	// 4. Incoming response
+	if msg.ID != nil {
+		idKey := string(*msg.ID)
+		c.pendingMu.Lock()
+		ch, exists := c.pending[idKey]
+		if exists {
+			delete(c.pending, idKey)
+		}
+		c.pendingMu.Unlock()
+
+		if exists {
+			ch <- responseOutcome{
+				result: msg.Result,
+				err:    msg.Error,
+			}
+			close(ch)
+		}
+	}
+}
+
+func (c *Connection) handleCancelRequest(params json.RawMessage) {
+	var raw struct {
+		RequestID any `json:"requestId"`
+	}
+	if err := json.Unmarshal(params, &raw); err != nil {
+		return
+	}
+
+	idBytes, err := json.Marshal(raw.RequestID)
+	if err != nil {
+		return
+	}
+	idKey := string(idBytes)
+
+	c.incomingMu.Lock()
+	cancel, found := c.incomingCancels[idKey]
+	c.incomingMu.Unlock()
+
+	if found && cancel != nil {
+		cancel()
+	}
+}
+
+// Done returns a channel that is closed when the connection is closed.
+func (c *Connection) Done() <-chan struct{} {
+	return c.supervisor.Context().Done()
+}
