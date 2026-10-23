@@ -137,6 +137,7 @@ type ClientSideConnection struct {
 	conn           *connection.Connection
 	client         Client
 	sessionUpdates *sessionUpdateTracker
+	initState      *InitializationState
 }
 
 // NewClientSideConnection creates a new ClientSideConnection.
@@ -144,6 +145,7 @@ func NewClientSideConnection(client Client, tr transport.Transport, opts ...conn
 	csc := &ClientSideConnection{
 		client:         client,
 		sessionUpdates: newSessionUpdateTracker(),
+		initState:      NewInitializationState(),
 	}
 
 	methodHandler := func(ctx context.Context, method string, rawParams json.RawMessage) (any, error) {
@@ -179,6 +181,10 @@ func (c *ClientSideConnection) Done() <-chan struct{} {
 }
 
 func (c *ClientSideConnection) dispatchMethod(ctx context.Context, method string, raw json.RawMessage) (any, error) {
+	if err := c.initState.Require(ctx, method); err != nil {
+		return nil, err
+	}
+
 	switch method {
 	case MethodSessionRequestPermission:
 		var p schema.RequestPermissionRequest
@@ -257,13 +263,21 @@ func (c *ClientSideConnection) dispatchNotification(ctx context.Context, method 
 // Agent Calls (Client calls Agent across the wire)
 
 func (c *ClientSideConnection) Initialize(ctx context.Context, params schema.InitializeRequest) (*schema.InitializeResponse, error) {
+	if err := c.initState.Begin(params); err != nil {
+		return nil, err
+	}
 	raw, err := c.conn.SendRequest(ctx, MethodInitialize, params)
 	if err != nil {
+		c.initState.Fail(err)
 		return nil, err
 	}
 	var resp schema.InitializeResponse
 	if err := json.Unmarshal(raw, &resp); err != nil {
+		c.initState.Fail(err)
 		return nil, fmt.Errorf("unmarshal InitializeResponse: %w", err)
+	}
+	if err := c.initState.Complete(resp); err != nil {
+		return nil, err
 	}
 	return &resp, nil
 }
@@ -299,6 +313,9 @@ func (c *ClientSideConnection) Logout(ctx context.Context, params schema.LogoutR
 }
 
 func (c *ClientSideConnection) NewSession(ctx context.Context, params schema.NewSessionRequest) (*schema.NewSessionResponse, error) {
+	if err := c.initState.Require(ctx, MethodSessionNew); err != nil {
+		return nil, err
+	}
 	raw, err := c.conn.SendRequest(ctx, MethodSessionNew, params)
 	if err != nil {
 		return nil, err
@@ -340,6 +357,9 @@ func (c *ClientSideConnection) SetConfigOption(ctx context.Context, params schem
 // Prompt sends a prompt to the agent and waits for all associated background session
 // update notifications to finish processing before returning.
 func (c *ClientSideConnection) Prompt(ctx context.Context, params schema.PromptRequest) (*schema.PromptResponse, error) {
+	if err := c.initState.Require(ctx, MethodSessionPrompt); err != nil {
+		return nil, err
+	}
 	raw, reqErr := c.conn.SendRequest(ctx, MethodSessionPrompt, params)
 	waitErr := c.sessionUpdates.wait(ctx, params.SessionID)
 

@@ -213,7 +213,7 @@ The schema layer must be pruned of obsolete v1 structures (`fs/*`, `terminal/*` 
 
 ACP v2 mandates that no application method may execute before an explicit initialization handshake.
 
-### Task 2.1: Initialization State Controller
+### Task 2.1: Initialization State Controller [COMPLETED]
 * **Target Files**:
   * `apps/acp-sdk/pkg/acp/initialization.go` (new)
   * `apps/acp-sdk/pkg/acp/initialization_test.go` (new)

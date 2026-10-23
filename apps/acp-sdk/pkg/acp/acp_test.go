@@ -2,10 +2,12 @@ package acp_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/charlesstandafer/gogo_agent_harness/apps/acp-sdk/pkg/acp"
+	"github.com/charlesstandafer/gogo_agent_harness/apps/acp-sdk/pkg/connection"
 	"github.com/charlesstandafer/gogo_agent_harness/apps/acp-sdk/pkg/schema"
 	"github.com/charlesstandafer/gogo_agent_harness/apps/acp-sdk/pkg/transport"
 )
@@ -172,5 +174,69 @@ func TestAgentClientRoundTrip(t *testing.T) {
 	}
 	if textBlock, ok := chunk.Content.Block.(schema.TextContentBlock); !ok || textBlock.Text != "Echo: Hello!" {
 		t.Errorf("Unexpected chunk text: %+v", chunk.Content.Block)
+	}
+}
+
+func TestRuntimeRejectCallsBeforeInitialize(t *testing.T) {
+	agentTr, clientTr := transport.NewMemoryTransportPair()
+	defer agentTr.Close()
+	defer clientTr.Close()
+
+	agent := &mockAgent{}
+	client := &mockClient{}
+
+	agentConn := acp.NewAgentSideConnection(agent, agentTr)
+	defer agentConn.Close()
+
+	clientConn := acp.NewClientSideConnection(client, clientTr)
+	defer clientConn.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+
+	// Calling NewSession without Initialize should immediately return CodeInvalidRequest (-32600)
+	_, err := clientConn.NewSession(ctx, schema.NewSessionRequest{Cwd: "/workspace"})
+	if err == nil {
+		t.Fatal("expected error calling NewSession before Initialize, got nil")
+	}
+
+	var reqErr *connection.RequestError
+	if !errors.As(err, &reqErr) || reqErr.Code != connection.CodeInvalidRequest {
+		t.Fatalf("expected CodeInvalidRequest (-32600), got %v", err)
+	}
+}
+
+func TestRuntimeRejectMismatchedVersion(t *testing.T) {
+	agentTr, clientTr := transport.NewMemoryTransportPair()
+	defer agentTr.Close()
+	defer clientTr.Close()
+
+	agent := &mockAgent{}
+	client := &mockClient{}
+
+	agentConn := acp.NewAgentSideConnection(agent, agentTr)
+	defer agentConn.Close()
+
+	clientConn := acp.NewClientSideConnection(client, clientTr)
+	defer clientConn.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+
+	// Initialize with mismatched protocol version (1 instead of 2)
+	_, err := clientConn.Initialize(ctx, schema.InitializeRequest{
+		ProtocolVersion: 1,
+		Info: schema.Implementation{
+			Name:    "legacy-client",
+			Version: "1.0.0",
+		},
+	})
+	if err == nil {
+		t.Fatal("expected error on mismatched version, got nil")
+	}
+
+	var reqErr *connection.RequestError
+	if !errors.As(err, &reqErr) || reqErr.Code != connection.CodeInvalidParams {
+		t.Fatalf("expected CodeInvalidParams (-32602), got %v", err)
 	}
 }

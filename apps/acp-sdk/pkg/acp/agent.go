@@ -158,14 +158,16 @@ func (UnimplementedAgent) ExtNotification(ctx context.Context, method string, pa
 // from an ACP Client to an Agent implementation, and provides methods for the
 // Agent to call back into the Client.
 type AgentSideConnection struct {
-	conn  *connection.Connection
-	agent Agent
+	conn      *connection.Connection
+	agent     Agent
+	initState *InitializationState
 }
 
 // NewAgentSideConnection creates a new AgentSideConnection.
 func NewAgentSideConnection(agent Agent, tr transport.Transport, opts ...connection.ConnectionOption) *AgentSideConnection {
 	asc := &AgentSideConnection{
-		agent: agent,
+		agent:     agent,
+		initState: NewInitializationState(),
 	}
 
 	methodHandler := func(ctx context.Context, method string, rawParams json.RawMessage) (any, error) {
@@ -201,13 +203,32 @@ func (a *AgentSideConnection) Done() <-chan struct{} {
 }
 
 func (a *AgentSideConnection) dispatchMethod(ctx context.Context, method string, raw json.RawMessage) (any, error) {
+	if method != MethodInitialize {
+		if err := a.initState.Require(ctx, method); err != nil {
+			return nil, err
+		}
+	}
+
 	switch method {
 	case MethodInitialize:
 		var p schema.InitializeRequest
 		if err := decodeParams(raw, &p); err != nil {
 			return nil, err
 		}
-		return a.agent.Initialize(ctx, p)
+		if err := a.initState.Begin(p); err != nil {
+			return nil, err
+		}
+		resp, err := a.agent.Initialize(ctx, p)
+		if err != nil {
+			a.initState.Fail(err)
+			return nil, err
+		}
+		if resp != nil {
+			if err := a.initState.Complete(*resp); err != nil {
+				return nil, err
+			}
+		}
+		return resp, nil
 
 	case MethodAuthenticate:
 		var p schema.AuthenticateRequest
