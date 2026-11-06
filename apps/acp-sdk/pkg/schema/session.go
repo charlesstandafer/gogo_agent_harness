@@ -1,13 +1,25 @@
 package schema
 
-import "errors"
+import (
+	"encoding/json"
+	"errors"
+)
 
 // NewSessionRequest is the payload for the "session/new" RPC request.
 type NewSessionRequest struct {
 	Cwd                   string         `json:"cwd"`
 	AdditionalDirectories []string       `json:"additionalDirectories,omitempty"`
-	McpServers            []AnyMcpServer `json:"mcpServers,omitempty"`
+	McpServers            []AnyMcpServer `json:"mcpServers"`
 	FieldMeta             map[string]any `json:"_meta,omitempty"`
+}
+
+func (r NewSessionRequest) MarshalJSON() ([]byte, error) {
+	type Alias NewSessionRequest
+	a := Alias(r)
+	if a.McpServers == nil {
+		a.McpServers = []AnyMcpServer{}
+	}
+	return json.Marshal(a)
 }
 
 // NewSessionResponse is the response to "session/new".

@@ -410,7 +410,7 @@ Build working, non-mocked examples demonstrating end-to-end ACP v2 parity with t
 
 ---
 
-### Task 5.2: Go Interactive CLI Client
+### Task 5.2: Go Interactive CLI Client [COMPLETED]
 * **Target Files**:
   * `apps/acp-sdk/examples/client/main.go` (new)
 * **Python Equivalent**:

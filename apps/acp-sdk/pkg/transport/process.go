@@ -3,6 +3,7 @@ package transport
 import (
 	"context"
 	"fmt"
+	"io"
 	"os/exec"
 )
 
@@ -20,6 +21,13 @@ func WithEnv(env []string) ProcessOption {
 func WithDir(dir string) ProcessOption {
 	return func(cmd *exec.Cmd) {
 		cmd.Dir = dir
+	}
+}
+
+// WithStderr sets the stderr writer for the process.
+func WithStderr(w io.Writer) ProcessOption {
+	return func(cmd *exec.Cmd) {
+		cmd.Stderr = w
 	}
 }
 
