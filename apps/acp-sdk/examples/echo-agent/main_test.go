@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -113,5 +114,26 @@ func TestEchoAgentStdioNDJSON(t *testing.T) {
 	_ = outWriter.Close()
 	cancel()
 	<-done
+}
+
+func TestEchoAgentBatchStdinPipe(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	inputLines := strings.Join([]string{
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":2,"info":{"name":"batch-client","version":"1.0.0"}}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/workspace"}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"sess-batch","prompt":[{"type":"text","text":"Batch Hello"}]}}`,
+	}, "\n") + "\n"
+
+	var stdout bytes.Buffer
+	if err := run(ctx, strings.NewReader(inputLines), &stdout); err != nil {
+		t.Fatalf("run failed on batch stdin: %v", err)
+	}
+
+	rawLines := strings.Split(strings.TrimSpace(stdout.String()), "\n")
+	if len(rawLines) != 7 {
+		t.Fatalf("expected 7 JSON-RPC output lines (init resp + session/new resp + 4 updates + prompt resp), got %d:\n%s", len(rawLines), stdout.String())
+	}
 }
 

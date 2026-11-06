@@ -174,9 +174,3 @@ type LogoutAuthRequest struct {
 type LogoutAuthResponse struct {
 	FieldMeta map[string]any `json:"_meta,omitempty"`
 }
-
-// Deprecated v1 request/response type aliases kept for transitional compatibility.
-type AuthenticateRequest = LoginAuthRequest
-type AuthenticateResponse = LoginAuthResponse
-type LogoutRequest = LogoutAuthRequest
-type LogoutResponse = LogoutAuthResponse

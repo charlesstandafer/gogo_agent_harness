@@ -228,6 +228,15 @@ func TestRuntimeRejectCallsBeforeInitialize(t *testing.T) {
 	if !errors.As(err, &reqErr) || reqErr.Code != connection.CodeInvalidRequest {
 		t.Fatalf("expected CodeInvalidRequest (-32600), got %v", err)
 	}
+
+	// Sending raw "session/new" across the wire to Agent router before "initialize" also returns -32600
+	_, err = clientConn.Connection().SendRequest(ctx, acp.MethodSessionNew, schema.NewSessionRequest{Cwd: "/workspace"})
+	if err == nil {
+		t.Fatal("expected error sending raw session/new before initialize, got nil")
+	}
+	if !errors.As(err, &reqErr) || reqErr.Code != connection.CodeInvalidRequest {
+		t.Fatalf("expected CodeInvalidRequest (-32600) from Agent router, got %v", err)
+	}
 }
 
 func TestRuntimeRejectMismatchedVersion(t *testing.T) {

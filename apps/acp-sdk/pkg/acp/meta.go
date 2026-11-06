@@ -46,9 +46,3 @@ const (
 const (
 	MethodCancelRequest = schema.MethodCancelRequest
 )
-
-// Deprecated auth v1 aliases kept for transitional compatibility.
-const (
-	MethodAuthenticate = schema.MethodAuthenticate
-	MethodLogout       = schema.MethodLogout
-)

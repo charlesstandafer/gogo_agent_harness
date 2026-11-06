@@ -47,9 +47,3 @@ const (
 const (
 	MethodCancelRequest = "$/cancel_request"
 )
-
-// Deprecated auth v1 aliases kept for backward compatibility.
-const (
-	MethodAuthenticate = "authenticate"
-	MethodLogout       = "logout"
-)

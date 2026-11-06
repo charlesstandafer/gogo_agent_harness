@@ -73,6 +73,7 @@ type Connection struct {
 	pending             map[string]chan responseOutcome
 	incomingMu          sync.Mutex
 	incomingCancels     map[string]context.CancelFunc
+	reqWg               sync.WaitGroup
 	observersMu         sync.RWMutex
 	observers           []StreamObserver
 	methodHandler       MethodHandler
@@ -261,7 +262,13 @@ func (c *Connection) SendNotification(ctx context.Context, method string, params
 }
 
 func (c *Connection) receiveLoop(ctx context.Context) error {
-	defer c.cleanupOnDisconnect()
+	defer func() {
+		if !c.closed.Load() {
+			c.reqWg.Wait()
+			c.drainNotifications(ctx)
+		}
+		c.cleanupOnDisconnect()
+	}()
 
 	for {
 		raw, err := c.transport.Receive(ctx)
@@ -280,10 +287,11 @@ func (c *Connection) receiveLoop(ctx context.Context) error {
 	}
 }
 
-func (c *Connection) cleanupOnDisconnect() {
+func (c *Connection) closeTransportAndPending() error {
+	var transportErr error
 	c.closeOnce.Do(func() {
 		c.closed.Store(true)
-		_ = c.transport.Close()
+		transportErr = c.transport.Close()
 
 		c.pendingMu.Lock()
 		for _, ch := range c.pending {
@@ -292,30 +300,25 @@ func (c *Connection) cleanupOnDisconnect() {
 		c.pending = make(map[string]chan responseOutcome)
 		c.pendingMu.Unlock()
 	})
+	return transportErr
+}
+
+func (c *Connection) cleanupOnDisconnect() {
+	_ = c.closeTransportAndPending()
+	go func() {
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = c.supervisor.Shutdown(shutdownCtx)
+	}()
 }
 
 // Close gracefully closes the connection, terminating background loops and pending requests.
 func (c *Connection) Close() error {
-	var transportErr error
-	c.closeOnce.Do(func() {
-		c.closed.Store(true)
+	transportErr := c.closeTransportAndPending()
 
-		// 1. Close transport first so any blocking read in receiveLoop unblocks immediately
-		transportErr = c.transport.Close()
-
-		// 2. Shutdown supervisor to cleanly cancel all running tasks
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		_ = c.supervisor.Shutdown(shutdownCtx)
-
-		// 3. Reject all pending requests
-		c.pendingMu.Lock()
-		for _, ch := range c.pending {
-			close(ch)
-		}
-		c.pending = make(map[string]chan responseOutcome)
-		c.pendingMu.Unlock()
-	})
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	_ = c.supervisor.Shutdown(shutdownCtx)
 
 	return transportErr
 }
@@ -330,8 +333,19 @@ func (c *Connection) processMessage(msg jsonrpcMessage) {
 	// 2. Incoming request
 	if msg.Method != "" && msg.ID != nil {
 		idKey := string(*msg.ID)
+		isInit := msg.Method == schema.MethodInitialize
+		var initDone chan struct{}
+		if isInit {
+			initDone = make(chan struct{})
+		}
 
-		_, _ = c.supervisor.Go(func(ctx context.Context) error {
+		c.reqWg.Add(1)
+		if _, err := c.supervisor.Go(func(ctx context.Context) error {
+			defer c.reqWg.Done()
+			if isInit {
+				defer close(initDone)
+			}
+
 			reqCtx, cancel := context.WithCancel(ctx)
 			c.incomingMu.Lock()
 			c.incomingCancels[idKey] = cancel
@@ -379,7 +393,17 @@ func (c *Connection) processMessage(msg jsonrpcMessage) {
 				c.notifyObservers(StreamDirectionOutgoing, respBytes)
 			}
 			return nil
-		})
+		}); err != nil {
+			c.reqWg.Done()
+			if isInit {
+				close(initDone)
+			}
+		} else if isInit {
+			select {
+			case <-initDone:
+			case <-c.supervisor.Context().Done():
+			}
+		}
 		return
 	}
 
@@ -446,21 +470,25 @@ func (c *Connection) notificationLoop(ctx context.Context) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-c.notifSignal:
-			for {
-				c.notifMu.Lock()
-				if len(c.notifQueue) == 0 {
-					c.notifMu.Unlock()
-					break
-				}
-				msg := c.notifQueue[0]
-				c.notifQueue[0] = jsonrpcMessage{}
-				c.notifQueue = c.notifQueue[1:]
-				c.notifMu.Unlock()
+			c.drainNotifications(ctx)
+		}
+	}
+}
 
-				if c.notificationHandler != nil {
-					_ = c.notificationHandler(ctx, msg.Method, msg.Params)
-				}
-			}
+func (c *Connection) drainNotifications(ctx context.Context) {
+	for {
+		c.notifMu.Lock()
+		if len(c.notifQueue) == 0 {
+			c.notifMu.Unlock()
+			return
+		}
+		msg := c.notifQueue[0]
+		c.notifQueue[0] = jsonrpcMessage{}
+		c.notifQueue = c.notifQueue[1:]
+		c.notifMu.Unlock()
+
+		if c.notificationHandler != nil {
+			_ = c.notificationHandler(ctx, msg.Method, msg.Params)
 		}
 	}
 }
