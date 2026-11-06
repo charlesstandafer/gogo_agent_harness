@@ -384,7 +384,7 @@ Replace the v1 agent/client methods with spec-compliant v2 contracts.
 
 Build working, non-mocked examples demonstrating end-to-end ACP v2 parity with the Python SDK.
 
-### Task 5.1: Go `EchoAgent`
+### Task 5.1: Go `EchoAgent` [COMPLETED]
 * **Target Files**:
   * `apps/acp-sdk/examples/echo-agent/main.go` (new)
 * **Python Equivalent**:
