@@ -449,9 +449,9 @@ Build working, non-mocked examples demonstrating end-to-end ACP v2 parity with t
 
 Verify that Go and Python implementations can interoperate seamlessly.
 
-### Task 6.1: Cross-Language Test Harness
+### Task 6.1: Cross-Language Test Harness [COMPLETED]
 * **Target Files**:
-  * `apps/acp-sdk/pkg/acp/interop_test.go` (new)
+  * [apps/acp-sdk/pkg/acp/interop_test.go](file:///home/jarl-charles/PycharmProjects/gogo_agent_harness/apps/acp-sdk/pkg/acp/interop_test.go) (new)
 * **Python Equivalent**:
   * `python-sdk/examples/echo_agent.py`
   * `python-sdk/tests/real_user/`
