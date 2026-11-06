@@ -10,48 +10,35 @@ import (
 	"github.com/charlesstandafer/gogo_agent_harness/apps/acp-sdk/pkg/transport"
 )
 
-// Agent defines the interface that an ACP Agent must implement.
+// Agent defines the interface that an ACP v2 Agent must implement.
 type Agent interface {
-	// Lifecycle & Core
-	Initialize(ctx context.Context, params schema.InitializeRequest) (*schema.InitializeResponse, error)
-	Authenticate(ctx context.Context, params schema.AuthenticateRequest) (*schema.AuthenticateResponse, error)
-	Logout(ctx context.Context, params schema.LogoutRequest) (*schema.LogoutResponse, error)
-
-	// Session Management
-	NewSession(ctx context.Context, params schema.NewSessionRequest) (*schema.NewSessionResponse, error)
-	ListSessions(ctx context.Context, params schema.ListSessionsRequest) (*schema.ListSessionsResponse, error)
-	SetConfigOption(ctx context.Context, params schema.SetSessionConfigOptionRequest) (*schema.SetSessionConfigOptionResponse, error)
-	Prompt(ctx context.Context, params schema.PromptRequest) (*schema.PromptResponse, error)
-	Cancel(ctx context.Context, params schema.CancelNotification) error
-	DeleteSession(ctx context.Context, params schema.DeleteSessionRequest) (*schema.DeleteSessionResponse, error)
-	ForkSession(ctx context.Context, params schema.ForkSessionRequest) (*schema.ForkSessionResponse, error)
-	ResumeSession(ctx context.Context, params schema.ResumeSessionRequest) (*schema.ResumeSessionResponse, error)
-	CloseSession(ctx context.Context, params schema.CloseSessionRequest) (*schema.CloseSessionResponse, error)
-
-	// Providers (LLM configuration)
-	ListProviders(ctx context.Context, params schema.ListProvidersRequest) (*schema.ListProvidersResponse, error)
-	SetProvider(ctx context.Context, params schema.SetProviderRequest) (*schema.SetProviderResponse, error)
-	DisableProvider(ctx context.Context, params schema.DisableProviderRequest) (*schema.DisableProviderResponse, error)
-
-	// Model Context Protocol (MCP)
-	McpMessage(ctx context.Context, params schema.MessageMcpRequest) (any, error)
-	NotifyMcp(ctx context.Context, params schema.MessageMcpNotification) error
-
-	// Next Edit Suggestions (NES)
-	StartNes(ctx context.Context, params schema.StartNesRequest) (*schema.StartNesResponse, error)
-	SuggestNes(ctx context.Context, params schema.SuggestNesRequest) (*schema.SuggestNesResponse, error)
-	CloseNes(ctx context.Context, params schema.CloseNesRequest) (*schema.CloseNesResponse, error)
-	AcceptNes(ctx context.Context, params schema.AcceptNesNotification) error
-	RejectNes(ctx context.Context, params schema.RejectNesNotification) error
-
-	// Documents
-	DidOpen(ctx context.Context, params schema.DidOpenDocumentNotification) error
-	DidChange(ctx context.Context, params schema.DidChangeDocumentNotification) error
-	DidClose(ctx context.Context, params schema.DidCloseDocumentNotification) error
-	DidSave(ctx context.Context, params schema.DidSaveDocumentNotification) error
-	DidFocus(ctx context.Context, params schema.DidFocusDocumentNotification) error
-
-	// Protocol Extensions
+	Initialize(ctx context.Context, req schema.InitializeRequest) (*schema.InitializeResponse, error)
+	Login(ctx context.Context, req schema.LoginAuthRequest) (*schema.LoginAuthResponse, error)
+	Logout(ctx context.Context, req schema.LogoutAuthRequest) (*schema.LogoutAuthResponse, error)
+	ListProviders(ctx context.Context, req schema.ListProvidersRequest) (*schema.ListProvidersResponse, error)
+	SetProvider(ctx context.Context, req schema.SetProviderRequest) (*schema.SetProviderResponse, error)
+	DisableProvider(ctx context.Context, req schema.DisableProviderRequest) (*schema.DisableProviderResponse, error)
+	NewSession(ctx context.Context, req schema.NewSessionRequest) (*schema.NewSessionResponse, error)
+	ListSessions(ctx context.Context, req schema.ListSessionsRequest) (*schema.ListSessionsResponse, error)
+	DeleteSession(ctx context.Context, req schema.DeleteSessionRequest) (*schema.DeleteSessionResponse, error)
+	ForkSession(ctx context.Context, req schema.ForkSessionRequest) (*schema.ForkSessionResponse, error)
+	ResumeSession(ctx context.Context, req schema.ResumeSessionRequest) (*schema.ResumeSessionResponse, error)
+	CloseSession(ctx context.Context, req schema.CloseSessionRequest) (*schema.CloseSessionResponse, error)
+	SetConfigOption(ctx context.Context, req schema.SetSessionConfigOptionRequest) (*schema.SetSessionConfigOptionResponse, error)
+	Prompt(ctx context.Context, req schema.PromptRequest) (*schema.PromptResponse, error)
+	CancelSession(ctx context.Context, notif schema.CancelSessionNotification) error
+	McpMessage(ctx context.Context, req schema.MessageMcpRequest) (any, error)
+	NotifyMcp(ctx context.Context, notif schema.MessageMcpNotification) error
+	StartNes(ctx context.Context, req schema.StartNesRequest) (*schema.StartNesResponse, error)
+	SuggestNes(ctx context.Context, req schema.SuggestNesRequest) (*schema.SuggestNesResponse, error)
+	AcceptNes(ctx context.Context, notif schema.AcceptNesNotification) error
+	RejectNes(ctx context.Context, notif schema.RejectNesNotification) error
+	CloseNes(ctx context.Context, req schema.CloseNesRequest) (*schema.CloseNesResponse, error)
+	DidOpen(ctx context.Context, notif schema.DidOpenDocumentNotification) error
+	DidChange(ctx context.Context, notif schema.DidChangeDocumentNotification) error
+	DidClose(ctx context.Context, notif schema.DidCloseDocumentNotification) error
+	DidSave(ctx context.Context, notif schema.DidSaveDocumentNotification) error
+	DidFocus(ctx context.Context, notif schema.DidFocusDocumentNotification) error
 	ExtMethod(ctx context.Context, method string, params json.RawMessage) (any, error)
 	ExtNotification(ctx context.Context, method string, params json.RawMessage) error
 }
@@ -63,88 +50,91 @@ type AgentConnector interface {
 }
 
 // UnimplementedAgent can be embedded by Agent implementations to inherit default
-// no-op behavior for unimplemented methods.
+// behavior for unimplemented methods (returning ErrMethodNotFound for requests
+// and nil for notifications).
 type UnimplementedAgent struct{}
 
-func (UnimplementedAgent) Initialize(ctx context.Context, params schema.InitializeRequest) (*schema.InitializeResponse, error) {
+var _ Agent = (*UnimplementedAgent)(nil)
+
+func (UnimplementedAgent) Initialize(ctx context.Context, req schema.InitializeRequest) (*schema.InitializeResponse, error) {
 	return nil, connection.ErrMethodNotFound
 }
-func (UnimplementedAgent) Authenticate(ctx context.Context, params schema.AuthenticateRequest) (*schema.AuthenticateResponse, error) {
+func (UnimplementedAgent) Login(ctx context.Context, req schema.LoginAuthRequest) (*schema.LoginAuthResponse, error) {
 	return nil, connection.ErrMethodNotFound
 }
-func (UnimplementedAgent) Logout(ctx context.Context, params schema.LogoutRequest) (*schema.LogoutResponse, error) {
+func (UnimplementedAgent) Logout(ctx context.Context, req schema.LogoutAuthRequest) (*schema.LogoutAuthResponse, error) {
 	return nil, connection.ErrMethodNotFound
 }
-func (UnimplementedAgent) NewSession(ctx context.Context, params schema.NewSessionRequest) (*schema.NewSessionResponse, error) {
+func (UnimplementedAgent) ListProviders(ctx context.Context, req schema.ListProvidersRequest) (*schema.ListProvidersResponse, error) {
 	return nil, connection.ErrMethodNotFound
 }
-func (UnimplementedAgent) ListSessions(ctx context.Context, params schema.ListSessionsRequest) (*schema.ListSessionsResponse, error) {
+func (UnimplementedAgent) SetProvider(ctx context.Context, req schema.SetProviderRequest) (*schema.SetProviderResponse, error) {
 	return nil, connection.ErrMethodNotFound
 }
-func (UnimplementedAgent) SetConfigOption(ctx context.Context, params schema.SetSessionConfigOptionRequest) (*schema.SetSessionConfigOptionResponse, error) {
+func (UnimplementedAgent) DisableProvider(ctx context.Context, req schema.DisableProviderRequest) (*schema.DisableProviderResponse, error) {
 	return nil, connection.ErrMethodNotFound
 }
-func (UnimplementedAgent) Prompt(ctx context.Context, params schema.PromptRequest) (*schema.PromptResponse, error) {
+func (UnimplementedAgent) NewSession(ctx context.Context, req schema.NewSessionRequest) (*schema.NewSessionResponse, error) {
 	return nil, connection.ErrMethodNotFound
 }
-func (UnimplementedAgent) Cancel(ctx context.Context, params schema.CancelNotification) error {
+func (UnimplementedAgent) ListSessions(ctx context.Context, req schema.ListSessionsRequest) (*schema.ListSessionsResponse, error) {
+	return nil, connection.ErrMethodNotFound
+}
+func (UnimplementedAgent) DeleteSession(ctx context.Context, req schema.DeleteSessionRequest) (*schema.DeleteSessionResponse, error) {
+	return nil, connection.ErrMethodNotFound
+}
+func (UnimplementedAgent) ForkSession(ctx context.Context, req schema.ForkSessionRequest) (*schema.ForkSessionResponse, error) {
+	return nil, connection.ErrMethodNotFound
+}
+func (UnimplementedAgent) ResumeSession(ctx context.Context, req schema.ResumeSessionRequest) (*schema.ResumeSessionResponse, error) {
+	return nil, connection.ErrMethodNotFound
+}
+func (UnimplementedAgent) CloseSession(ctx context.Context, req schema.CloseSessionRequest) (*schema.CloseSessionResponse, error) {
+	return nil, connection.ErrMethodNotFound
+}
+func (UnimplementedAgent) SetConfigOption(ctx context.Context, req schema.SetSessionConfigOptionRequest) (*schema.SetSessionConfigOptionResponse, error) {
+	return nil, connection.ErrMethodNotFound
+}
+func (UnimplementedAgent) Prompt(ctx context.Context, req schema.PromptRequest) (*schema.PromptResponse, error) {
+	return nil, connection.ErrMethodNotFound
+}
+func (UnimplementedAgent) CancelSession(ctx context.Context, notif schema.CancelSessionNotification) error {
 	return nil
 }
-func (UnimplementedAgent) DeleteSession(ctx context.Context, params schema.DeleteSessionRequest) (*schema.DeleteSessionResponse, error) {
+func (UnimplementedAgent) McpMessage(ctx context.Context, req schema.MessageMcpRequest) (any, error) {
 	return nil, connection.ErrMethodNotFound
 }
-func (UnimplementedAgent) ForkSession(ctx context.Context, params schema.ForkSessionRequest) (*schema.ForkSessionResponse, error) {
-	return nil, connection.ErrMethodNotFound
-}
-func (UnimplementedAgent) ResumeSession(ctx context.Context, params schema.ResumeSessionRequest) (*schema.ResumeSessionResponse, error) {
-	return nil, connection.ErrMethodNotFound
-}
-func (UnimplementedAgent) CloseSession(ctx context.Context, params schema.CloseSessionRequest) (*schema.CloseSessionResponse, error) {
-	return nil, connection.ErrMethodNotFound
-}
-func (UnimplementedAgent) ListProviders(ctx context.Context, params schema.ListProvidersRequest) (*schema.ListProvidersResponse, error) {
-	return nil, connection.ErrMethodNotFound
-}
-func (UnimplementedAgent) SetProvider(ctx context.Context, params schema.SetProviderRequest) (*schema.SetProviderResponse, error) {
-	return nil, connection.ErrMethodNotFound
-}
-func (UnimplementedAgent) DisableProvider(ctx context.Context, params schema.DisableProviderRequest) (*schema.DisableProviderResponse, error) {
-	return nil, connection.ErrMethodNotFound
-}
-func (UnimplementedAgent) McpMessage(ctx context.Context, params schema.MessageMcpRequest) (any, error) {
-	return nil, connection.ErrMethodNotFound
-}
-func (UnimplementedAgent) NotifyMcp(ctx context.Context, params schema.MessageMcpNotification) error {
+func (UnimplementedAgent) NotifyMcp(ctx context.Context, notif schema.MessageMcpNotification) error {
 	return nil
 }
-func (UnimplementedAgent) StartNes(ctx context.Context, params schema.StartNesRequest) (*schema.StartNesResponse, error) {
+func (UnimplementedAgent) StartNes(ctx context.Context, req schema.StartNesRequest) (*schema.StartNesResponse, error) {
 	return nil, connection.ErrMethodNotFound
 }
-func (UnimplementedAgent) SuggestNes(ctx context.Context, params schema.SuggestNesRequest) (*schema.SuggestNesResponse, error) {
+func (UnimplementedAgent) SuggestNes(ctx context.Context, req schema.SuggestNesRequest) (*schema.SuggestNesResponse, error) {
 	return nil, connection.ErrMethodNotFound
 }
-func (UnimplementedAgent) CloseNes(ctx context.Context, params schema.CloseNesRequest) (*schema.CloseNesResponse, error) {
+func (UnimplementedAgent) AcceptNes(ctx context.Context, notif schema.AcceptNesNotification) error {
+	return nil
+}
+func (UnimplementedAgent) RejectNes(ctx context.Context, notif schema.RejectNesNotification) error {
+	return nil
+}
+func (UnimplementedAgent) CloseNes(ctx context.Context, req schema.CloseNesRequest) (*schema.CloseNesResponse, error) {
 	return nil, connection.ErrMethodNotFound
 }
-func (UnimplementedAgent) AcceptNes(ctx context.Context, params schema.AcceptNesNotification) error {
+func (UnimplementedAgent) DidOpen(ctx context.Context, notif schema.DidOpenDocumentNotification) error {
 	return nil
 }
-func (UnimplementedAgent) RejectNes(ctx context.Context, params schema.RejectNesNotification) error {
+func (UnimplementedAgent) DidChange(ctx context.Context, notif schema.DidChangeDocumentNotification) error {
 	return nil
 }
-func (UnimplementedAgent) DidOpen(ctx context.Context, params schema.DidOpenDocumentNotification) error {
+func (UnimplementedAgent) DidClose(ctx context.Context, notif schema.DidCloseDocumentNotification) error {
 	return nil
 }
-func (UnimplementedAgent) DidChange(ctx context.Context, params schema.DidChangeDocumentNotification) error {
+func (UnimplementedAgent) DidSave(ctx context.Context, notif schema.DidSaveDocumentNotification) error {
 	return nil
 }
-func (UnimplementedAgent) DidClose(ctx context.Context, params schema.DidCloseDocumentNotification) error {
-	return nil
-}
-func (UnimplementedAgent) DidSave(ctx context.Context, params schema.DidSaveDocumentNotification) error {
-	return nil
-}
-func (UnimplementedAgent) DidFocus(ctx context.Context, params schema.DidFocusDocumentNotification) error {
+func (UnimplementedAgent) DidFocus(ctx context.Context, notif schema.DidFocusDocumentNotification) error {
 	return nil
 }
 func (UnimplementedAgent) ExtMethod(ctx context.Context, method string, params json.RawMessage) (any, error) {
@@ -230,15 +220,15 @@ func (a *AgentSideConnection) dispatchMethod(ctx context.Context, method string,
 		}
 		return resp, nil
 
-	case MethodAuthenticate:
-		var p schema.AuthenticateRequest
+	case MethodAuthLogin:
+		var p schema.LoginAuthRequest
 		if err := decodeParams(raw, &p); err != nil {
 			return nil, err
 		}
-		return a.agent.Authenticate(ctx, p)
+		return a.agent.Login(ctx, p)
 
-	case MethodLogout:
-		var p schema.LogoutRequest
+	case MethodAuthLogout:
+		var p schema.LogoutAuthRequest
 		if err := decodeParams(raw, &p); err != nil {
 			return nil, err
 		}
@@ -357,11 +347,11 @@ func (a *AgentSideConnection) dispatchMethod(ctx context.Context, method string,
 func (a *AgentSideConnection) dispatchNotification(ctx context.Context, method string, raw json.RawMessage) error {
 	switch method {
 	case MethodSessionCancel:
-		var p schema.CancelNotification
+		var p schema.CancelSessionNotification
 		if err := decodeParams(raw, &p); err != nil {
 			return err
 		}
-		return a.agent.Cancel(ctx, p)
+		return a.agent.CancelSession(ctx, p)
 
 	case MethodMcpMessage:
 		var p schema.MessageMcpNotification
@@ -438,7 +428,7 @@ func (a *AgentSideConnection) RequestPermission(ctx context.Context, params sche
 	return &resp, nil
 }
 
-func (a *AgentSideConnection) SessionUpdate(ctx context.Context, notif schema.SessionNotification) error {
+func (a *AgentSideConnection) SessionUpdate(ctx context.Context, notif schema.UpdateSessionNotification) error {
 	return a.conn.SendNotification(ctx, MethodSessionUpdate, notif)
 }
 

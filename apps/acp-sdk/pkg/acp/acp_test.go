@@ -17,6 +17,9 @@ type mockAgent struct {
 	conn *acp.AgentSideConnection
 }
 
+var _ acp.Agent = (*mockAgent)(nil)
+var _ acp.AgentConnector = (*mockAgent)(nil)
+
 func (a *mockAgent) OnConnect(conn *acp.AgentSideConnection) {
 	a.conn = conn
 }
@@ -75,10 +78,12 @@ func (a *mockAgent) Prompt(ctx context.Context, req schema.PromptRequest) (*sche
 
 type mockClient struct {
 	acp.UnimplementedClient
-	receivedUpdates []schema.SessionNotification
+	receivedUpdates []schema.UpdateSessionNotification
 }
 
-func (c *mockClient) SessionUpdate(ctx context.Context, notif schema.SessionNotification) error {
+var _ acp.Client = (*mockClient)(nil)
+
+func (c *mockClient) SessionUpdate(ctx context.Context, notif schema.UpdateSessionNotification) error {
 	c.receivedUpdates = append(c.receivedUpdates, notif)
 	return nil
 }
@@ -238,5 +243,113 @@ func TestRuntimeRejectMismatchedVersion(t *testing.T) {
 	var reqErr *connection.RequestError
 	if !errors.As(err, &reqErr) || reqErr.Code != connection.CodeInvalidParams {
 		t.Fatalf("expected CodeInvalidParams (-32602), got %v", err)
+	}
+}
+
+func TestUnimplementedAgentAndClientStubs(t *testing.T) {
+	ctx := context.Background()
+	var agent acp.Agent = acp.UnimplementedAgent{}
+	var client acp.Client = acp.UnimplementedClient{}
+
+	// Verify UnimplementedAgent request methods return ErrMethodNotFound
+	agentReqChecks := []struct {
+		name string
+		fn   func() error
+	}{
+		{"Initialize", func() error { _, err := agent.Initialize(ctx, schema.InitializeRequest{}); return err }},
+		{"Login", func() error { _, err := agent.Login(ctx, schema.LoginAuthRequest{}); return err }},
+		{"Logout", func() error { _, err := agent.Logout(ctx, schema.LogoutAuthRequest{}); return err }},
+		{"ListProviders", func() error { _, err := agent.ListProviders(ctx, schema.ListProvidersRequest{}); return err }},
+		{"SetProvider", func() error { _, err := agent.SetProvider(ctx, schema.SetProviderRequest{}); return err }},
+		{"DisableProvider", func() error { _, err := agent.DisableProvider(ctx, schema.DisableProviderRequest{}); return err }},
+		{"NewSession", func() error { _, err := agent.NewSession(ctx, schema.NewSessionRequest{}); return err }},
+		{"ListSessions", func() error { _, err := agent.ListSessions(ctx, schema.ListSessionsRequest{}); return err }},
+		{"DeleteSession", func() error { _, err := agent.DeleteSession(ctx, schema.DeleteSessionRequest{}); return err }},
+		{"ForkSession", func() error { _, err := agent.ForkSession(ctx, schema.ForkSessionRequest{}); return err }},
+		{"ResumeSession", func() error { _, err := agent.ResumeSession(ctx, schema.ResumeSessionRequest{}); return err }},
+		{"CloseSession", func() error { _, err := agent.CloseSession(ctx, schema.CloseSessionRequest{}); return err }},
+		{"SetConfigOption", func() error {
+			_, err := agent.SetConfigOption(ctx, schema.SetSessionConfigOptionRequest{})
+			return err
+		}},
+		{"Prompt", func() error { _, err := agent.Prompt(ctx, schema.PromptRequest{}); return err }},
+		{"McpMessage", func() error { _, err := agent.McpMessage(ctx, schema.MessageMcpRequest{}); return err }},
+		{"StartNes", func() error { _, err := agent.StartNes(ctx, schema.StartNesRequest{}); return err }},
+		{"SuggestNes", func() error { _, err := agent.SuggestNes(ctx, schema.SuggestNesRequest{}); return err }},
+		{"CloseNes", func() error { _, err := agent.CloseNes(ctx, schema.CloseNesRequest{}); return err }},
+		{"ExtMethod", func() error { _, err := agent.ExtMethod(ctx, "_custom/req", nil); return err }},
+	}
+
+	for _, tc := range agentReqChecks {
+		if err := tc.fn(); !errors.Is(err, connection.ErrMethodNotFound) {
+			t.Errorf("UnimplementedAgent.%s: expected ErrMethodNotFound, got %v", tc.name, err)
+		}
+	}
+
+	// Verify UnimplementedAgent notification methods return nil
+	agentNotifChecks := []struct {
+		name string
+		fn   func() error
+	}{
+		{"CancelSession", func() error { return agent.CancelSession(ctx, schema.CancelSessionNotification{}) }},
+		{"NotifyMcp", func() error { return agent.NotifyMcp(ctx, schema.MessageMcpNotification{}) }},
+		{"AcceptNes", func() error { return agent.AcceptNes(ctx, schema.AcceptNesNotification{}) }},
+		{"RejectNes", func() error { return agent.RejectNes(ctx, schema.RejectNesNotification{}) }},
+		{"DidOpen", func() error { return agent.DidOpen(ctx, schema.DidOpenDocumentNotification{}) }},
+		{"DidChange", func() error { return agent.DidChange(ctx, schema.DidChangeDocumentNotification{}) }},
+		{"DidClose", func() error { return agent.DidClose(ctx, schema.DidCloseDocumentNotification{}) }},
+		{"DidSave", func() error { return agent.DidSave(ctx, schema.DidSaveDocumentNotification{}) }},
+		{"DidFocus", func() error { return agent.DidFocus(ctx, schema.DidFocusDocumentNotification{}) }},
+		{"ExtNotification", func() error { return agent.ExtNotification(ctx, "_custom/notif", nil) }},
+	}
+
+	for _, tc := range agentNotifChecks {
+		if err := tc.fn(); err != nil {
+			t.Errorf("UnimplementedAgent.%s: expected nil error, got %v", tc.name, err)
+		}
+	}
+
+	// Verify UnimplementedClient request methods return ErrMethodNotFound
+	clientReqChecks := []struct {
+		name string
+		fn   func() error
+	}{
+		{"RequestPermission", func() error {
+			_, err := client.RequestPermission(ctx, schema.RequestPermissionRequest{})
+			return err
+		}},
+		{"ConnectMcp", func() error { _, err := client.ConnectMcp(ctx, schema.ConnectMcpRequest{}); return err }},
+		{"McpMessage", func() error { _, err := client.McpMessage(ctx, schema.MessageMcpRequest{}); return err }},
+		{"DisconnectMcp", func() error { _, err := client.DisconnectMcp(ctx, schema.DisconnectMcpRequest{}); return err }},
+		{"CreateElicitation", func() error {
+			_, err := client.CreateElicitation(ctx, schema.CreateElicitationRequest{})
+			return err
+		}},
+		{"ExtMethod", func() error { _, err := client.ExtMethod(ctx, "_custom/req", nil); return err }},
+	}
+
+	for _, tc := range clientReqChecks {
+		if err := tc.fn(); !errors.Is(err, connection.ErrMethodNotFound) {
+			t.Errorf("UnimplementedClient.%s: expected ErrMethodNotFound, got %v", tc.name, err)
+		}
+	}
+
+	// Verify UnimplementedClient notification methods return nil
+	clientNotifChecks := []struct {
+		name string
+		fn   func() error
+	}{
+		{"SessionUpdate", func() error { return client.SessionUpdate(ctx, schema.UpdateSessionNotification{}) }},
+		{"NotifyMcp", func() error { return client.NotifyMcp(ctx, schema.MessageMcpNotification{}) }},
+		{"CompleteElicitation", func() error {
+			return client.CompleteElicitation(ctx, schema.CompleteElicitationNotification{})
+		}},
+		{"ExtNotification", func() error { return client.ExtNotification(ctx, "_custom/notif", nil) }},
+	}
+
+	for _, tc := range clientNotifChecks {
+		if err := tc.fn(); err != nil {
+			t.Errorf("UnimplementedClient.%s: expected nil error, got %v", tc.name, err)
+		}
 	}
 }

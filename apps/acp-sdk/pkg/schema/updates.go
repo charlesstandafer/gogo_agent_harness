@@ -734,9 +734,12 @@ func (a AnySessionUpdate) MarshalJSON() ([]byte, error) {
 	return json.Marshal(a.Update)
 }
 
-// SessionNotification is the full payload for the "session/update" notification.
-type SessionNotification struct {
+// UpdateSessionNotification is the full payload for the "session/update" notification.
+type UpdateSessionNotification struct {
 	SessionID string           `json:"sessionId"`
 	Update    AnySessionUpdate `json:"update"`
 	FieldMeta map[string]any   `json:"_meta,omitempty"`
 }
+
+// SessionNotification is an alias for UpdateSessionNotification.
+type SessionNotification = UpdateSessionNotification

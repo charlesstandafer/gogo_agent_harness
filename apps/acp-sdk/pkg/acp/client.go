@@ -11,22 +11,16 @@ import (
 	"github.com/charlesstandafer/gogo_agent_harness/apps/acp-sdk/pkg/transport"
 )
 
-// Client defines the interface that an ACP Client must implement.
+// Client defines the interface that an ACP v2 Client must implement.
 type Client interface {
-	RequestPermission(ctx context.Context, params schema.RequestPermissionRequest) (*schema.RequestPermissionResponse, error)
-	SessionUpdate(ctx context.Context, params schema.SessionNotification) error
-
-	// MCP
-	ConnectMcp(ctx context.Context, params schema.ConnectMcpRequest) (*schema.ConnectMcpResponse, error)
-	DisconnectMcp(ctx context.Context, params schema.DisconnectMcpRequest) (*schema.DisconnectMcpResponse, error)
-	McpMessage(ctx context.Context, params schema.MessageMcpRequest) (any, error)
-	NotifyMcp(ctx context.Context, params schema.MessageMcpNotification) error
-
-	// Elicitation
-	CreateElicitation(ctx context.Context, params schema.CreateElicitationRequest) (*schema.CreateElicitationResponse, error)
-	CompleteElicitation(ctx context.Context, params schema.CompleteElicitationNotification) error
-
-	// Protocol Extensions
+	RequestPermission(ctx context.Context, req schema.RequestPermissionRequest) (*schema.RequestPermissionResponse, error)
+	SessionUpdate(ctx context.Context, notif schema.UpdateSessionNotification) error
+	ConnectMcp(ctx context.Context, req schema.ConnectMcpRequest) (*schema.ConnectMcpResponse, error)
+	McpMessage(ctx context.Context, req schema.MessageMcpRequest) (any, error)
+	NotifyMcp(ctx context.Context, notif schema.MessageMcpNotification) error
+	DisconnectMcp(ctx context.Context, req schema.DisconnectMcpRequest) (*schema.DisconnectMcpResponse, error)
+	CreateElicitation(ctx context.Context, req schema.CreateElicitationRequest) (*schema.CreateElicitationResponse, error)
+	CompleteElicitation(ctx context.Context, notif schema.CompleteElicitationNotification) error
 	ExtMethod(ctx context.Context, method string, params json.RawMessage) (any, error)
 	ExtNotification(ctx context.Context, method string, params json.RawMessage) error
 }
@@ -38,31 +32,34 @@ type ClientConnector interface {
 }
 
 // UnimplementedClient can be embedded by Client implementations to inherit default
-// behavior for unimplemented methods.
+// behavior for unimplemented methods (returning ErrMethodNotFound for requests
+// and nil for notifications).
 type UnimplementedClient struct{}
 
-func (UnimplementedClient) RequestPermission(ctx context.Context, params schema.RequestPermissionRequest) (*schema.RequestPermissionResponse, error) {
+var _ Client = (*UnimplementedClient)(nil)
+
+func (UnimplementedClient) RequestPermission(ctx context.Context, req schema.RequestPermissionRequest) (*schema.RequestPermissionResponse, error) {
 	return nil, connection.ErrMethodNotFound
 }
-func (UnimplementedClient) SessionUpdate(ctx context.Context, params schema.SessionNotification) error {
+func (UnimplementedClient) SessionUpdate(ctx context.Context, notif schema.UpdateSessionNotification) error {
 	return nil
 }
-func (UnimplementedClient) ConnectMcp(ctx context.Context, params schema.ConnectMcpRequest) (*schema.ConnectMcpResponse, error) {
+func (UnimplementedClient) ConnectMcp(ctx context.Context, req schema.ConnectMcpRequest) (*schema.ConnectMcpResponse, error) {
 	return nil, connection.ErrMethodNotFound
 }
-func (UnimplementedClient) DisconnectMcp(ctx context.Context, params schema.DisconnectMcpRequest) (*schema.DisconnectMcpResponse, error) {
+func (UnimplementedClient) McpMessage(ctx context.Context, req schema.MessageMcpRequest) (any, error) {
 	return nil, connection.ErrMethodNotFound
 }
-func (UnimplementedClient) McpMessage(ctx context.Context, params schema.MessageMcpRequest) (any, error) {
-	return nil, connection.ErrMethodNotFound
-}
-func (UnimplementedClient) NotifyMcp(ctx context.Context, params schema.MessageMcpNotification) error {
+func (UnimplementedClient) NotifyMcp(ctx context.Context, notif schema.MessageMcpNotification) error {
 	return nil
 }
-func (UnimplementedClient) CreateElicitation(ctx context.Context, params schema.CreateElicitationRequest) (*schema.CreateElicitationResponse, error) {
+func (UnimplementedClient) DisconnectMcp(ctx context.Context, req schema.DisconnectMcpRequest) (*schema.DisconnectMcpResponse, error) {
 	return nil, connection.ErrMethodNotFound
 }
-func (UnimplementedClient) CompleteElicitation(ctx context.Context, params schema.CompleteElicitationNotification) error {
+func (UnimplementedClient) CreateElicitation(ctx context.Context, req schema.CreateElicitationRequest) (*schema.CreateElicitationResponse, error) {
+	return nil, connection.ErrMethodNotFound
+}
+func (UnimplementedClient) CompleteElicitation(ctx context.Context, notif schema.CompleteElicitationNotification) error {
 	return nil
 }
 func (UnimplementedClient) ExtMethod(ctx context.Context, method string, params json.RawMessage) (any, error) {
@@ -230,7 +227,7 @@ func (c *ClientSideConnection) dispatchMethod(ctx context.Context, method string
 func (c *ClientSideConnection) dispatchNotification(ctx context.Context, method string, raw json.RawMessage) error {
 	switch method {
 	case MethodSessionUpdate:
-		var p schema.SessionNotification
+		var p schema.UpdateSessionNotification
 		if err := decodeParams(raw, &p); err != nil {
 			return err
 		}
@@ -282,32 +279,32 @@ func (c *ClientSideConnection) Initialize(ctx context.Context, params schema.Ini
 	return &resp, nil
 }
 
-func (c *ClientSideConnection) Authenticate(ctx context.Context, params schema.AuthenticateRequest) (*schema.AuthenticateResponse, error) {
-	raw, err := c.conn.SendRequest(ctx, MethodAuthenticate, params)
+func (c *ClientSideConnection) Login(ctx context.Context, req schema.LoginAuthRequest) (*schema.LoginAuthResponse, error) {
+	raw, err := c.conn.SendRequest(ctx, MethodAuthLogin, req)
 	if err != nil {
 		return nil, err
 	}
 	if len(raw) == 0 || string(raw) == "null" {
 		return nil, nil
 	}
-	var resp schema.AuthenticateResponse
+	var resp schema.LoginAuthResponse
 	if err := json.Unmarshal(raw, &resp); err != nil {
-		return nil, fmt.Errorf("unmarshal AuthenticateResponse: %w", err)
+		return nil, fmt.Errorf("unmarshal LoginAuthResponse: %w", err)
 	}
 	return &resp, nil
 }
 
-func (c *ClientSideConnection) Logout(ctx context.Context, params schema.LogoutRequest) (*schema.LogoutResponse, error) {
-	raw, err := c.conn.SendRequest(ctx, MethodLogout, params)
+func (c *ClientSideConnection) Logout(ctx context.Context, req schema.LogoutAuthRequest) (*schema.LogoutAuthResponse, error) {
+	raw, err := c.conn.SendRequest(ctx, MethodAuthLogout, req)
 	if err != nil {
 		return nil, err
 	}
 	if len(raw) == 0 || string(raw) == "null" {
 		return nil, nil
 	}
-	var resp schema.LogoutResponse
+	var resp schema.LogoutAuthResponse
 	if err := json.Unmarshal(raw, &resp); err != nil {
-		return nil, fmt.Errorf("unmarshal LogoutResponse: %w", err)
+		return nil, fmt.Errorf("unmarshal LogoutAuthResponse: %w", err)
 	}
 	return &resp, nil
 }
@@ -377,7 +374,7 @@ func (c *ClientSideConnection) Prompt(ctx context.Context, params schema.PromptR
 	return &resp, nil
 }
 
-func (c *ClientSideConnection) Cancel(ctx context.Context, notif schema.CancelNotification) error {
+func (c *ClientSideConnection) CancelSession(ctx context.Context, notif schema.CancelSessionNotification) error {
 	return c.conn.SendNotification(ctx, MethodSessionCancel, notif)
 }
 

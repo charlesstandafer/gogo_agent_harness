@@ -260,7 +260,7 @@ ACP v2 mandates that no application method may execute before an explicit initia
 
 Replace the v1 agent/client methods with spec-compliant v2 contracts.
 
-### Task 3.1: Clean ACP v2 `Agent` & `Client` Interfaces
+### Task 3.1: Clean ACP v2 `Agent` & `Client` Interfaces [COMPLETED]
 * **Target Files**:
   * [apps/acp-sdk/pkg/acp/agent.go](file:///home/jarl-charles/PycharmProjects/gogo_agent_harness/apps/acp-sdk/pkg/acp/agent.go)
   * [apps/acp-sdk/pkg/acp/client.go](file:///home/jarl-charles/PycharmProjects/gogo_agent_harness/apps/acp-sdk/pkg/acp/client.go)
