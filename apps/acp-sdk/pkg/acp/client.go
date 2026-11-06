@@ -135,25 +135,20 @@ type ClientSideConnection struct {
 	client         Client
 	sessionUpdates *sessionUpdateTracker
 	initState      *InitializationState
+	router         *MethodRouter
 }
 
 // NewClientSideConnection creates a new ClientSideConnection.
 func NewClientSideConnection(client Client, tr transport.Transport, opts ...connection.ConnectionOption) *ClientSideConnection {
+	initState := NewInitializationState()
 	csc := &ClientSideConnection{
 		client:         client,
 		sessionUpdates: newSessionUpdateTracker(),
-		initState:      NewInitializationState(),
+		initState:      initState,
 	}
+	csc.router = newClientRouterWithTracker(client, initState, csc.sessionUpdates)
 
-	methodHandler := func(ctx context.Context, method string, rawParams json.RawMessage) (any, error) {
-		return csc.dispatchMethod(ctx, method, rawParams)
-	}
-
-	notifHandler := func(ctx context.Context, method string, rawParams json.RawMessage) error {
-		return csc.dispatchNotification(ctx, method, rawParams)
-	}
-
-	csc.conn = connection.NewConnection(tr, methodHandler, notifHandler, opts...)
+	csc.conn = connection.NewConnection(tr, csc.router.DispatchMethod, csc.router.DispatchNotification, opts...)
 
 	if connector, ok := client.(ClientConnector); ok {
 		connector.OnConnect(csc)
@@ -175,86 +170,6 @@ func (c *ClientSideConnection) Close() error {
 // Done returns a channel that is closed when the connection terminates.
 func (c *ClientSideConnection) Done() <-chan struct{} {
 	return c.conn.Done()
-}
-
-func (c *ClientSideConnection) dispatchMethod(ctx context.Context, method string, raw json.RawMessage) (any, error) {
-	if err := c.initState.Require(ctx, method); err != nil {
-		return nil, err
-	}
-
-	switch method {
-	case MethodSessionRequestPermission:
-		var p schema.RequestPermissionRequest
-		if err := decodeParams(raw, &p); err != nil {
-			return nil, err
-		}
-		return c.client.RequestPermission(ctx, p)
-
-
-	case MethodMcpConnect:
-		var p schema.ConnectMcpRequest
-		if err := decodeParams(raw, &p); err != nil {
-			return nil, err
-		}
-		return c.client.ConnectMcp(ctx, p)
-
-	case MethodMcpDisconnect:
-		var p schema.DisconnectMcpRequest
-		if err := decodeParams(raw, &p); err != nil {
-			return nil, err
-		}
-		return c.client.DisconnectMcp(ctx, p)
-
-	case MethodMcpMessage:
-		var p schema.MessageMcpRequest
-		if err := decodeParams(raw, &p); err != nil {
-			return nil, err
-		}
-		return c.client.McpMessage(ctx, p)
-
-	case MethodElicitationCreate:
-		var p schema.CreateElicitationRequest
-		if err := decodeParams(raw, &p); err != nil {
-			return nil, err
-		}
-		return c.client.CreateElicitation(ctx, p)
-
-	default:
-		return c.client.ExtMethod(ctx, method, raw)
-	}
-}
-
-func (c *ClientSideConnection) dispatchNotification(ctx context.Context, method string, raw json.RawMessage) error {
-	switch method {
-	case MethodSessionUpdate:
-		var p schema.UpdateSessionNotification
-		if err := decodeParams(raw, &p); err != nil {
-			return err
-		}
-		done := c.sessionUpdates.register(p.SessionID)
-		defer func() {
-			close(done)
-			c.sessionUpdates.unregister(p.SessionID, done)
-		}()
-		return c.client.SessionUpdate(ctx, p)
-
-	case MethodMcpMessage:
-		var p schema.MessageMcpNotification
-		if err := decodeParams(raw, &p); err != nil {
-			return err
-		}
-		return c.client.NotifyMcp(ctx, p)
-
-	case MethodElicitationComplete:
-		var p schema.CompleteElicitationNotification
-		if err := decodeParams(raw, &p); err != nil {
-			return err
-		}
-		return c.client.CompleteElicitation(ctx, p)
-
-	default:
-		return c.client.ExtNotification(ctx, method, raw)
-	}
 }
 
 // Agent Calls (Client calls Agent across the wire)

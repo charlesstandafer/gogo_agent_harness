@@ -353,6 +353,8 @@ func (c *Connection) processMessage(msg jsonrpcMessage) {
 					var reqErr *RequestError
 					if errors.As(err, &reqErr) {
 						resp.Error = reqErr
+					} else if errors.Is(err, ErrMethodNotFound) {
+						resp.Error = NewMethodNotFoundError(msg.Method)
 					} else {
 						resp.Error = NewInternalError(err.Error())
 					}

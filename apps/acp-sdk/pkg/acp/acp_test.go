@@ -2,7 +2,9 @@ package acp_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -14,7 +16,10 @@ import (
 
 type mockAgent struct {
 	acp.UnimplementedAgent
-	conn *acp.AgentSideConnection
+	conn       *acp.AgentSideConnection
+	mu         sync.Mutex
+	extMethods []string
+	extNotifs  []string
 }
 
 var _ acp.Agent = (*mockAgent)(nil)
@@ -74,6 +79,20 @@ func (a *mockAgent) Prompt(ctx context.Context, req schema.PromptRequest) (*sche
 			"confirmed": elResp.Content["confirmed"],
 		},
 	}, nil
+}
+
+func (a *mockAgent) ExtMethod(ctx context.Context, method string, params json.RawMessage) (any, error) {
+	a.mu.Lock()
+	a.extMethods = append(a.extMethods, method)
+	a.mu.Unlock()
+	return map[string]any{"status": "ok", "method": method}, nil
+}
+
+func (a *mockAgent) ExtNotification(ctx context.Context, method string, params json.RawMessage) error {
+	a.mu.Lock()
+	a.extNotifs = append(a.extNotifs, method)
+	a.mu.Unlock()
+	return nil
 }
 
 type mockClient struct {
@@ -351,5 +370,92 @@ func TestUnimplementedAgentAndClientStubs(t *testing.T) {
 		if err := tc.fn(); err != nil {
 			t.Errorf("UnimplementedClient.%s: expected nil error, got %v", tc.name, err)
 		}
+	}
+}
+
+func TestMethodRouterExtensionAndUnknownDispatch(t *testing.T) {
+	agentTr, clientTr := transport.NewMemoryTransportPair()
+	defer agentTr.Close()
+	defer clientTr.Close()
+
+	agent := &mockAgent{}
+	client := &mockClient{}
+
+	agentConn := acp.NewAgentSideConnection(agent, agentTr)
+	defer agentConn.Close()
+
+	clientConn := acp.NewClientSideConnection(client, clientTr)
+	defer clientConn.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	// Initialize first
+	_, err := clientConn.Initialize(ctx, schema.InitializeRequest{
+		ProtocolVersion: acp.ProtocolVersion,
+		Info: schema.Implementation{
+			Name:    "test-client",
+			Version: "1.0.0",
+		},
+	})
+	if err != nil {
+		t.Fatalf("Initialize failed: %v", err)
+	}
+
+	// 1. Extension call "_vendor/status" routes to ExtMethod
+	rawResp, err := clientConn.ExtMethod(ctx, "_vendor/status", map[string]string{"ping": "pong"})
+	if err != nil {
+		t.Fatalf("expected _vendor/status to succeed via ExtMethod, got error: %v", err)
+	}
+	var extResp map[string]any
+	if err := json.Unmarshal(rawResp, &extResp); err != nil {
+		t.Fatalf("unmarshal ExtMethod response: %v", err)
+	}
+	if extResp["status"] != "ok" || extResp["method"] != "_vendor/status" {
+		t.Errorf("unexpected ExtMethod response: %+v", extResp)
+	}
+
+	// 2. Non-extension unknown call "vendor/status" returns error code -32601 (MethodNotFound)
+	_, err = clientConn.ExtMethod(ctx, "vendor/status", map[string]string{"ping": "pong"})
+	if err == nil {
+		t.Fatal("expected error for non-extension unknown method 'vendor/status', got nil")
+	}
+	var reqErr *connection.RequestError
+	if !errors.As(err, &reqErr) || reqErr.Code != connection.CodeMethodNotFound {
+		t.Fatalf("expected CodeMethodNotFound (-32601) for 'vendor/status', got %v", err)
+	}
+
+	// 3. Unimplemented standard method on agent returns -32601 (MethodNotFound)
+	_, err = clientConn.Login(ctx, schema.LoginAuthRequest{MethodID: "oauth"})
+	if err == nil {
+		t.Fatal("expected error for unimplemented Login, got nil")
+	}
+	if !errors.As(err, &reqErr) || reqErr.Code != connection.CodeMethodNotFound {
+		t.Fatalf("expected CodeMethodNotFound (-32601) for unimplemented Login, got %v", err)
+	}
+
+	// 4. Notifications: non-extension unknown notification "vendor/event" is ignored,
+	// while "_vendor/event" routes to ExtNotification, and neither produces wire errors.
+	if err := clientConn.ExtNotification(ctx, "vendor/event", map[string]any{"x": 1}); err != nil {
+		t.Fatalf("ExtNotification send failed: %v", err)
+	}
+	if err := clientConn.ExtNotification(ctx, "_vendor/event", map[string]any{"x": 2}); err != nil {
+		t.Fatalf("ExtNotification send failed: %v", err)
+	}
+
+	for i := 0; i < 100; i++ {
+		agent.mu.Lock()
+		n := len(agent.extNotifs)
+		agent.mu.Unlock()
+		if n > 0 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	agent.mu.Lock()
+	defer agent.mu.Unlock()
+	if len(agent.extNotifs) != 1 || agent.extNotifs[0] != "_vendor/event" {
+		t.Errorf("expected only ['_vendor/event'] routed to ExtNotification, got %v", agent.extNotifs)
 	}
 }

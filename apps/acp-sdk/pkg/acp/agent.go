@@ -151,24 +151,20 @@ type AgentSideConnection struct {
 	conn      *connection.Connection
 	agent     Agent
 	initState *InitializationState
+	router    *MethodRouter
 }
 
 // NewAgentSideConnection creates a new AgentSideConnection.
 func NewAgentSideConnection(agent Agent, tr transport.Transport, opts ...connection.ConnectionOption) *AgentSideConnection {
+	initState := NewInitializationState()
+	router := NewAgentRouter(agent, initState)
 	asc := &AgentSideConnection{
 		agent:     agent,
-		initState: NewInitializationState(),
+		initState: initState,
+		router:    router,
 	}
 
-	methodHandler := func(ctx context.Context, method string, rawParams json.RawMessage) (any, error) {
-		return asc.dispatchMethod(ctx, method, rawParams)
-	}
-
-	notifHandler := func(ctx context.Context, method string, rawParams json.RawMessage) error {
-		return asc.dispatchNotification(ctx, method, rawParams)
-	}
-
-	asc.conn = connection.NewConnection(tr, methodHandler, notifHandler, opts...)
+	asc.conn = connection.NewConnection(tr, router.DispatchMethod, router.DispatchNotification, opts...)
 
 	if connector, ok := agent.(AgentConnector); ok {
 		connector.OnConnect(asc)
@@ -192,228 +188,6 @@ func (a *AgentSideConnection) Done() <-chan struct{} {
 	return a.conn.Done()
 }
 
-func (a *AgentSideConnection) dispatchMethod(ctx context.Context, method string, raw json.RawMessage) (any, error) {
-	if method != MethodInitialize {
-		if err := a.initState.Require(ctx, method); err != nil {
-			return nil, err
-		}
-	}
-
-	switch method {
-	case MethodInitialize:
-		var p schema.InitializeRequest
-		if err := decodeParams(raw, &p); err != nil {
-			return nil, err
-		}
-		if err := a.initState.Begin(p); err != nil {
-			return nil, err
-		}
-		resp, err := a.agent.Initialize(ctx, p)
-		if err != nil {
-			a.initState.Fail(err)
-			return nil, err
-		}
-		if resp != nil {
-			if err := a.initState.Complete(*resp); err != nil {
-				return nil, err
-			}
-		}
-		return resp, nil
-
-	case MethodAuthLogin:
-		var p schema.LoginAuthRequest
-		if err := decodeParams(raw, &p); err != nil {
-			return nil, err
-		}
-		return a.agent.Login(ctx, p)
-
-	case MethodAuthLogout:
-		var p schema.LogoutAuthRequest
-		if err := decodeParams(raw, &p); err != nil {
-			return nil, err
-		}
-		return a.agent.Logout(ctx, p)
-
-	case MethodSessionNew:
-		var p schema.NewSessionRequest
-		if err := decodeParams(raw, &p); err != nil {
-			return nil, err
-		}
-		return a.agent.NewSession(ctx, p)
-
-	case MethodSessionList:
-		var p schema.ListSessionsRequest
-		if err := decodeParams(raw, &p); err != nil {
-			return nil, err
-		}
-		return a.agent.ListSessions(ctx, p)
-
-	case MethodSessionSetConfigOption:
-		var p schema.SetSessionConfigOptionRequest
-		if err := decodeParams(raw, &p); err != nil {
-			return nil, err
-		}
-		return a.agent.SetConfigOption(ctx, p)
-
-	case MethodSessionPrompt:
-		var p schema.PromptRequest
-		if err := decodeParams(raw, &p); err != nil {
-			return nil, err
-		}
-		return a.agent.Prompt(ctx, p)
-
-	case MethodSessionDelete:
-		var p schema.DeleteSessionRequest
-		if err := decodeParams(raw, &p); err != nil {
-			return nil, err
-		}
-		return a.agent.DeleteSession(ctx, p)
-
-	case MethodSessionFork:
-		var p schema.ForkSessionRequest
-		if err := decodeParams(raw, &p); err != nil {
-			return nil, err
-		}
-		return a.agent.ForkSession(ctx, p)
-
-	case MethodSessionResume:
-		var p schema.ResumeSessionRequest
-		if err := decodeParams(raw, &p); err != nil {
-			return nil, err
-		}
-		return a.agent.ResumeSession(ctx, p)
-
-	case MethodSessionClose:
-		var p schema.CloseSessionRequest
-		if err := decodeParams(raw, &p); err != nil {
-			return nil, err
-		}
-		return a.agent.CloseSession(ctx, p)
-
-	case MethodProvidersList:
-		var p schema.ListProvidersRequest
-		if err := decodeParams(raw, &p); err != nil {
-			return nil, err
-		}
-		return a.agent.ListProviders(ctx, p)
-
-	case MethodProvidersSet:
-		var p schema.SetProviderRequest
-		if err := decodeParams(raw, &p); err != nil {
-			return nil, err
-		}
-		return a.agent.SetProvider(ctx, p)
-
-	case MethodProvidersDisable:
-		var p schema.DisableProviderRequest
-		if err := decodeParams(raw, &p); err != nil {
-			return nil, err
-		}
-		return a.agent.DisableProvider(ctx, p)
-
-	case MethodMcpMessage:
-		var p schema.MessageMcpRequest
-		if err := decodeParams(raw, &p); err != nil {
-			return nil, err
-		}
-		return a.agent.McpMessage(ctx, p)
-
-	case MethodNesStart:
-		var p schema.StartNesRequest
-		if err := decodeParams(raw, &p); err != nil {
-			return nil, err
-		}
-		return a.agent.StartNes(ctx, p)
-
-	case MethodNesSuggest:
-		var p schema.SuggestNesRequest
-		if err := decodeParams(raw, &p); err != nil {
-			return nil, err
-		}
-		return a.agent.SuggestNes(ctx, p)
-
-	case MethodNesClose:
-		var p schema.CloseNesRequest
-		if err := decodeParams(raw, &p); err != nil {
-			return nil, err
-		}
-		return a.agent.CloseNes(ctx, p)
-
-	default:
-		return a.agent.ExtMethod(ctx, method, raw)
-	}
-}
-
-func (a *AgentSideConnection) dispatchNotification(ctx context.Context, method string, raw json.RawMessage) error {
-	switch method {
-	case MethodSessionCancel:
-		var p schema.CancelSessionNotification
-		if err := decodeParams(raw, &p); err != nil {
-			return err
-		}
-		return a.agent.CancelSession(ctx, p)
-
-	case MethodMcpMessage:
-		var p schema.MessageMcpNotification
-		if err := decodeParams(raw, &p); err != nil {
-			return err
-		}
-		return a.agent.NotifyMcp(ctx, p)
-
-	case MethodNesAccept:
-		var p schema.AcceptNesNotification
-		if err := decodeParams(raw, &p); err != nil {
-			return err
-		}
-		return a.agent.AcceptNes(ctx, p)
-
-	case MethodNesReject:
-		var p schema.RejectNesNotification
-		if err := decodeParams(raw, &p); err != nil {
-			return err
-		}
-		return a.agent.RejectNes(ctx, p)
-
-	case MethodDocumentDidOpen:
-		var p schema.DidOpenDocumentNotification
-		if err := decodeParams(raw, &p); err != nil {
-			return err
-		}
-		return a.agent.DidOpen(ctx, p)
-
-	case MethodDocumentDidChange:
-		var p schema.DidChangeDocumentNotification
-		if err := decodeParams(raw, &p); err != nil {
-			return err
-		}
-		return a.agent.DidChange(ctx, p)
-
-	case MethodDocumentDidClose:
-		var p schema.DidCloseDocumentNotification
-		if err := decodeParams(raw, &p); err != nil {
-			return err
-		}
-		return a.agent.DidClose(ctx, p)
-
-	case MethodDocumentDidSave:
-		var p schema.DidSaveDocumentNotification
-		if err := decodeParams(raw, &p); err != nil {
-			return err
-		}
-		return a.agent.DidSave(ctx, p)
-
-	case MethodDocumentDidFocus:
-		var p schema.DidFocusDocumentNotification
-		if err := decodeParams(raw, &p); err != nil {
-			return err
-		}
-		return a.agent.DidFocus(ctx, p)
-
-	default:
-		return a.agent.ExtNotification(ctx, method, raw)
-	}
-}
-
 // Client Calls (Agent calls Client across the wire)
 
 func (a *AgentSideConnection) RequestPermission(ctx context.Context, params schema.RequestPermissionRequest) (*schema.RequestPermissionResponse, error) {
@@ -431,7 +205,6 @@ func (a *AgentSideConnection) RequestPermission(ctx context.Context, params sche
 func (a *AgentSideConnection) SessionUpdate(ctx context.Context, notif schema.UpdateSessionNotification) error {
 	return a.conn.SendNotification(ctx, MethodSessionUpdate, notif)
 }
-
 
 func (a *AgentSideConnection) ConnectMcp(ctx context.Context, params schema.ConnectMcpRequest) (*schema.ConnectMcpResponse, error) {
 	raw, err := a.conn.SendRequest(ctx, MethodMcpConnect, params)
@@ -498,14 +271,4 @@ func (a *AgentSideConnection) ExtMethod(ctx context.Context, method string, para
 
 func (a *AgentSideConnection) ExtNotification(ctx context.Context, method string, params any) error {
 	return a.conn.SendNotification(ctx, method, params)
-}
-
-func decodeParams(raw json.RawMessage, dest any) error {
-	if len(raw) == 0 {
-		return nil
-	}
-	if err := json.Unmarshal(raw, dest); err != nil {
-		return connection.NewInvalidParamsError(fmt.Sprintf("invalid parameters: %v", err))
-	}
-	return nil
 }

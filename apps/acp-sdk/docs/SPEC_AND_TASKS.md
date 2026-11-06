@@ -328,7 +328,7 @@ Replace the v1 agent/client methods with spec-compliant v2 contracts.
 
 ---
 
-### Task 3.2: ACP v2 Method Router & Dispatcher
+### Task 3.2: ACP v2 Method Router & Dispatcher [COMPLETED]
 * **Target Files**:
   * `apps/acp-sdk/pkg/acp/router.go` (new)
   * [apps/acp-sdk/pkg/acp/agent.go](file:///home/jarl-charles/PycharmProjects/gogo_agent_harness/apps/acp-sdk/pkg/acp/agent.go)
