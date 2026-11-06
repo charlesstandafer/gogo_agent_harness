@@ -429,7 +429,7 @@ Build working, non-mocked examples demonstrating end-to-end ACP v2 parity with t
 
 ---
 
-### Task 5.3: Go Duet / In-Process Runner
+### Task 5.3: Go Duet / In-Process Runner [COMPLETED]
 * **Target Files**:
   * `apps/acp-sdk/examples/duet/main.go` (new)
 * **Python Equivalent**:
