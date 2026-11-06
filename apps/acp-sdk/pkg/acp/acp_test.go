@@ -459,3 +459,251 @@ func TestMethodRouterExtensionAndUnknownDispatch(t *testing.T) {
 		t.Errorf("expected only ['_vendor/event'] routed to ExtNotification, got %v", agent.extNotifs)
 	}
 }
+
+type streamingMockAgent struct {
+	acp.UnimplementedAgent
+	conn            *acp.AgentSideConnection
+	promptReturned  chan struct{}
+	streamCompleted chan struct{}
+}
+
+func (a *streamingMockAgent) OnConnect(conn *acp.AgentSideConnection) {
+	a.conn = conn
+}
+
+func (a *streamingMockAgent) Initialize(ctx context.Context, req schema.InitializeRequest) (*schema.InitializeResponse, error) {
+	return &schema.InitializeResponse{
+		ProtocolVersion: acp.ProtocolVersion,
+		Info:            schema.Implementation{Name: "streaming-agent", Version: "2.0.0"},
+	}, nil
+}
+
+func (a *streamingMockAgent) NewSession(ctx context.Context, req schema.NewSessionRequest) (*schema.NewSessionResponse, error) {
+	return &schema.NewSessionResponse{SessionID: "sess-stream-1"}, nil
+}
+
+func (a *streamingMockAgent) Prompt(ctx context.Context, req schema.PromptRequest) (*schema.PromptResponse, error) {
+	sessionID := req.SessionID
+
+	// Stream updates asynchronously AFTER PromptResponse is returned to the client.
+	go func() {
+		defer close(a.streamCompleted)
+		<-a.promptReturned
+
+		bgCtx := context.Background()
+		send := func(u schema.SessionUpdate) {
+			_ = a.conn.SessionUpdate(bgCtx, schema.UpdateSessionNotification{
+				SessionID: sessionID,
+				Update:    schema.AnySessionUpdate{Update: u},
+			})
+		}
+
+		send(schema.NewRunningStateUpdate())
+		send(schema.AgentMessageChunk{
+			SessionUpdate: "agent_message_chunk",
+			MessageID:     "msg-agent-1",
+			Content: schema.AnyContentBlock{
+				Block: schema.TextContentBlock{Type: "text", Text: "Part 1 "},
+			},
+		})
+		send(schema.SessionToolCallUpdate{
+			SessionUpdate: "tool_call_update",
+			ToolCallID:    "tc-1",
+			Title:         "Run linter",
+			Status:        "completed",
+		})
+		send(schema.AgentMessageChunk{
+			SessionUpdate: "agent_message_chunk",
+			MessageID:     "msg-agent-1",
+			Content: schema.AnyContentBlock{
+				Block: schema.TextContentBlock{Type: "text", Text: "Part 2"},
+			},
+		})
+		send(schema.NewIdleStateUpdate(schema.StopReasonEndTurn))
+	}()
+
+	return &schema.PromptResponse{MessageID: "msg-user-1"}, nil
+}
+
+func TestSessionUpdatesDeliveredIndependentlyFromPrompt(t *testing.T) {
+	agentTr, clientTr := transport.NewMemoryTransportPair()
+	defer agentTr.Close()
+	defer clientTr.Close()
+
+	agent := &streamingMockAgent{
+		promptReturned:  make(chan struct{}),
+		streamCompleted: make(chan struct{}),
+	}
+	client := &mockClient{}
+
+	agentConn := acp.NewAgentSideConnection(agent, agentTr)
+	defer agentConn.Close()
+
+	clientConn := acp.NewClientSideConnection(client, clientTr)
+	defer clientConn.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	if _, err := clientConn.Initialize(ctx, schema.InitializeRequest{
+		ProtocolVersion: acp.ProtocolVersion,
+		Info:            schema.Implementation{Name: "test-client", Version: "2.0.0"},
+	}); err != nil {
+		t.Fatalf("Initialize failed: %v", err)
+	}
+
+	sessResp, err := clientConn.NewSession(ctx, schema.NewSessionRequest{Cwd: "/workspace"})
+	if err != nil {
+		t.Fatalf("NewSession failed: %v", err)
+	}
+
+	updatesCh, unsubscribe := clientConn.SubscribeUpdates(sessResp.SessionID)
+	defer unsubscribe()
+
+	// Call Prompt: must return immediately before background streaming even starts!
+	promptResp, err := clientConn.Prompt(ctx, schema.PromptRequest{
+		SessionID: sessResp.SessionID,
+		Prompt: []schema.AnyContentBlock{
+			{Block: schema.TextContentBlock{Type: "text", Text: "Stream test"}},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Prompt failed: %v", err)
+	}
+	if promptResp.MessageID != "msg-user-1" {
+		t.Fatalf("expected MessageID msg-user-1, got %s", promptResp.MessageID)
+	}
+
+	// Signal the agent's background goroutine that Prompt() has returned to the caller.
+	close(agent.promptReturned)
+
+	var streamed []schema.SessionUpdate
+	for len(streamed) < 5 {
+		select {
+		case u, ok := <-updatesCh:
+			if !ok {
+				t.Fatal("updatesCh closed unexpectedly")
+			}
+			streamed = append(streamed, u)
+		case <-ctx.Done():
+			t.Fatalf("timed out waiting for streamed updates; received %d so far", len(streamed))
+		}
+	}
+
+	<-agent.streamCompleted
+
+	// Verify sequence: running -> chunk 1 -> tool_call_update -> chunk 2 -> idle (end_turn)
+	st0, ok := streamed[0].(schema.StateUpdate)
+	if !ok || st0.State != schema.SessionStateRunning {
+		t.Errorf("update[0]: expected StateUpdate running, got %#v", streamed[0])
+	}
+
+	ch1, ok := streamed[1].(schema.AgentMessageChunk)
+	if !ok {
+		t.Errorf("update[1]: expected AgentMessageChunk, got %#v", streamed[1])
+	} else if tb, ok := ch1.Content.Block.(schema.TextContentBlock); !ok || tb.Text != "Part 1 " {
+		t.Errorf("update[1]: unexpected text block %#v", ch1.Content.Block)
+	}
+
+	tc2, ok := streamed[2].(schema.SessionToolCallUpdate)
+	if !ok || tc2.ToolCallID != "tc-1" {
+		t.Errorf("update[2]: expected SessionToolCallUpdate tc-1, got %#v", streamed[2])
+	}
+
+	ch3, ok := streamed[3].(schema.AgentMessageChunk)
+	if !ok {
+		t.Errorf("update[3]: expected AgentMessageChunk, got %#v", streamed[3])
+	} else if tb, ok := ch3.Content.Block.(schema.TextContentBlock); !ok || tb.Text != "Part 2" {
+		t.Errorf("update[3]: unexpected text block %#v", ch3.Content.Block)
+	}
+
+	st4, ok := streamed[4].(schema.StateUpdate)
+	if !ok || st4.State != schema.SessionStateIdle || st4.StopReason == nil || *st4.StopReason != schema.StopReasonEndTurn {
+		t.Errorf("update[4]: expected StateUpdate idle with end_turn, got %#v", streamed[4])
+	}
+
+	if len(client.receivedUpdates) != 5 {
+		t.Errorf("expected client.SessionUpdate handler to also receive 5 updates, got %d", len(client.receivedUpdates))
+	}
+}
+
+func TestNoticeAndCompactionUpdatesReachClient(t *testing.T) {
+	agentTr, clientTr := transport.NewMemoryTransportPair()
+	defer agentTr.Close()
+	defer clientTr.Close()
+
+	agent := &mockAgent{}
+	client := &mockClient{}
+
+	agentConn := acp.NewAgentSideConnection(agent, agentTr)
+	defer agentConn.Close()
+
+	clientConn := acp.NewClientSideConnection(client, clientTr)
+	defer clientConn.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	if _, err := clientConn.Initialize(ctx, schema.InitializeRequest{
+		ProtocolVersion: acp.ProtocolVersion,
+		Info:            schema.Implementation{Name: "test-client", Version: "2.0.0"},
+	}); err != nil {
+		t.Fatalf("Initialize failed: %v", err)
+	}
+
+	updatesCh, unsubscribe := clientConn.SubscribeUpdates("sess-compaction")
+	defer unsubscribe()
+
+	_ = agentConn.SessionUpdate(ctx, schema.UpdateSessionNotification{
+		SessionID: "sess-compaction",
+		Update: schema.AnySessionUpdate{
+			Update: schema.SessionNotice{
+				SessionUpdate: "notice",
+				Severity:      "info",
+				Title:         "Context limit approaching",
+			},
+		},
+	})
+	_ = agentConn.SessionUpdate(ctx, schema.UpdateSessionNotification{
+		SessionID: "sess-compaction",
+		Update: schema.AnySessionUpdate{
+			Update: schema.SessionCompactionUpdate{
+				SessionUpdate: "compaction_update",
+				CompactionID:  "cmp-1",
+				Status:        "in_progress",
+			},
+		},
+	})
+	_ = agentConn.SessionUpdate(ctx, schema.UpdateSessionNotification{
+		SessionID: "sess-compaction",
+		Update: schema.AnySessionUpdate{
+			Update: schema.SessionCompactionSummaryChunk{
+				SessionUpdate: "compaction_summary_chunk",
+				CompactionID:  "cmp-1",
+				Content: schema.AnyContentBlock{
+					Block: schema.TextContentBlock{Type: "text", Text: "Summary of turn 1"},
+				},
+			},
+		},
+	})
+
+	var got []schema.SessionUpdate
+	for len(got) < 3 {
+		select {
+		case u := <-updatesCh:
+			got = append(got, u)
+		case <-ctx.Done():
+			t.Fatalf("timed out waiting for notice/compaction updates; got %d", len(got))
+		}
+	}
+
+	if notice, ok := got[0].(schema.SessionNotice); !ok || notice.Title != "Context limit approaching" {
+		t.Errorf("expected SessionNotice, got %#v", got[0])
+	}
+	if cmp, ok := got[1].(schema.SessionCompactionUpdate); !ok || cmp.CompactionID != "cmp-1" {
+		t.Errorf("expected SessionCompactionUpdate, got %#v", got[1])
+	}
+	if chunk, ok := got[2].(schema.SessionCompactionSummaryChunk); !ok || chunk.CompactionID != "cmp-1" {
+		t.Errorf("expected SessionCompactionSummaryChunk, got %#v", got[2])
+	}
+}

@@ -77,6 +77,9 @@ type Connection struct {
 	observers           []StreamObserver
 	methodHandler       MethodHandler
 	notificationHandler NotificationHandler
+	notifMu             sync.Mutex
+	notifQueue          []jsonrpcMessage
+	notifSignal         chan struct{}
 
 	closed    atomic.Bool
 	closeOnce sync.Once
@@ -92,12 +95,14 @@ func NewConnection(tr transport.Transport, methodH MethodHandler, notifH Notific
 		incomingCancels:     make(map[string]context.CancelFunc),
 		methodHandler:       methodH,
 		notificationHandler: notifH,
+		notifSignal:         make(chan struct{}, 1),
 	}
 
 	for _, opt := range opts {
 		opt(c)
 	}
 
+	_, _ = sup.Go(c.notificationLoop)
 	_, _ = sup.Go(c.receiveLoop)
 	return c
 }
@@ -381,9 +386,13 @@ func (c *Connection) processMessage(msg jsonrpcMessage) {
 	// 3. Incoming notification
 	if msg.Method != "" && msg.ID == nil {
 		if c.notificationHandler != nil {
-			_, _ = c.supervisor.Go(func(notifCtx context.Context) error {
-				return c.notificationHandler(notifCtx, msg.Method, msg.Params)
-			})
+			c.notifMu.Lock()
+			c.notifQueue = append(c.notifQueue, msg)
+			c.notifMu.Unlock()
+			select {
+			case c.notifSignal <- struct{}{}:
+			default:
+			}
 		}
 		return
 	}
@@ -428,6 +437,31 @@ func (c *Connection) handleCancelRequest(params json.RawMessage) {
 
 	if found && cancel != nil {
 		cancel()
+	}
+}
+
+func (c *Connection) notificationLoop(ctx context.Context) error {
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-c.notifSignal:
+			for {
+				c.notifMu.Lock()
+				if len(c.notifQueue) == 0 {
+					c.notifMu.Unlock()
+					break
+				}
+				msg := c.notifQueue[0]
+				c.notifQueue[0] = jsonrpcMessage{}
+				c.notifQueue = c.notifQueue[1:]
+				c.notifMu.Unlock()
+
+				if c.notificationHandler != nil {
+					_ = c.notificationHandler(ctx, msg.Method, msg.Params)
+				}
+			}
+		}
 	}
 }
 

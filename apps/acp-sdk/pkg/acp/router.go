@@ -180,10 +180,10 @@ func NewAgentRouter(agent Agent, initState *InitializationState) *MethodRouter {
 
 // NewClientRouter constructs a MethodRouter configured for all ACP v2 Client methods and notifications.
 func NewClientRouter(client Client, initState *InitializationState) *MethodRouter {
-	return newClientRouterWithTracker(client, initState, nil)
+	return newClientRouterWithHook(client, initState, nil)
 }
 
-func newClientRouterWithTracker(client Client, initState *InitializationState, tracker *sessionUpdateTracker) *MethodRouter {
+func newClientRouterWithHook(client Client, initState *InitializationState, onUpdate func(schema.UpdateSessionNotification)) *MethodRouter {
 	r := NewMethodRouter(initState)
 
 	r.RegisterMethod(MethodSessionRequestPermission, makeMethodHandler(client.RequestPermission))
@@ -197,12 +197,8 @@ func newClientRouterWithTracker(client Client, initState *InitializationState, t
 		if err := decodeParams(raw, &notif); err != nil {
 			return err
 		}
-		if tracker != nil {
-			done := tracker.register(notif.SessionID)
-			defer func() {
-				close(done)
-				tracker.unregister(notif.SessionID, done)
-			}()
+		if onUpdate != nil {
+			onUpdate(notif)
 		}
 		return client.SessionUpdate(ctx, notif)
 	})

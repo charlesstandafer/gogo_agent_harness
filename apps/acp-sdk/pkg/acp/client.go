@@ -69,84 +69,104 @@ func (UnimplementedClient) ExtNotification(ctx context.Context, method string, p
 	return nil
 }
 
-type sessionUpdateTracker struct {
-	mu      sync.Mutex
-	pending map[string]map[chan struct{}]struct{}
+type updateSubscription struct {
+	sessionID string
+	mu        sync.Mutex
+	queue     []schema.SessionUpdate
+	signal    chan struct{}
+	done      chan struct{}
+	closeOnce sync.Once
+	out       chan schema.SessionUpdate
+	wg        sync.WaitGroup
 }
 
-func newSessionUpdateTracker() *sessionUpdateTracker {
-	return &sessionUpdateTracker{
-		pending: make(map[string]map[chan struct{}]struct{}),
+func newUpdateSubscription(sessionID string, connDone <-chan struct{}) *updateSubscription {
+	sub := &updateSubscription{
+		sessionID: sessionID,
+		signal:    make(chan struct{}, 1),
+		done:      make(chan struct{}),
+		out:       make(chan schema.SessionUpdate),
 	}
+	sub.wg.Add(1)
+	go sub.relayLoop(connDone)
+	return sub
 }
 
-func (s *sessionUpdateTracker) register(sessionID string) chan struct{} {
+func (s *updateSubscription) enqueue(update schema.SessionUpdate) {
+	if update == nil {
+		return
+	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	done := make(chan struct{})
-	set, exists := s.pending[sessionID]
-	if !exists {
-		set = make(map[chan struct{}]struct{})
-		s.pending[sessionID] = set
-	}
-	set[done] = struct{}{}
-	return done
-}
-
-func (s *sessionUpdateTracker) unregister(sessionID string, done chan struct{}) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if set, exists := s.pending[sessionID]; exists {
-		delete(set, done)
-		if len(set) == 0 {
-			delete(s.pending, sessionID)
-		}
-	}
-}
-
-func (s *sessionUpdateTracker) wait(ctx context.Context, sessionID string) error {
-	s.mu.Lock()
-	set, exists := s.pending[sessionID]
-	if !exists || len(set) == 0 {
-		s.mu.Unlock()
-		return nil
-	}
-	chans := make([]chan struct{}, 0, len(set))
-	for ch := range set {
-		chans = append(chans, ch)
-	}
+	s.queue = append(s.queue, update)
 	s.mu.Unlock()
+	select {
+	case s.signal <- struct{}{}:
+	default:
+	}
+}
 
-	for _, ch := range chans {
+func (s *updateSubscription) relayLoop(connDone <-chan struct{}) {
+	defer s.wg.Done()
+	defer close(s.out)
+
+	for {
 		select {
-		case <-ch:
-		case <-ctx.Done():
-			return ctx.Err()
+		case <-s.done:
+			return
+		case <-connDone:
+			return
+		case <-s.signal:
+			for {
+				s.mu.Lock()
+				if len(s.queue) == 0 {
+					s.mu.Unlock()
+					break
+				}
+				u := s.queue[0]
+				s.queue[0] = nil
+				s.queue = s.queue[1:]
+				s.mu.Unlock()
+
+				select {
+				case s.out <- u:
+				case <-s.done:
+					return
+				case <-connDone:
+					return
+				}
+			}
 		}
 	}
-	return nil
+}
+
+func (s *updateSubscription) close() {
+	s.closeOnce.Do(func() {
+		close(s.done)
+	})
+	s.wg.Wait()
 }
 
 // ClientSideConnection wraps an underlying Connection to dispatch requests
 // from an ACP Agent to a Client implementation, and provides methods for the
 // Client to call the Agent across the wire.
 type ClientSideConnection struct {
-	conn           *connection.Connection
-	client         Client
-	sessionUpdates *sessionUpdateTracker
-	initState      *InitializationState
-	router         *MethodRouter
+	conn      *connection.Connection
+	client    Client
+	initState *InitializationState
+	router    *MethodRouter
+	subsMu    sync.Mutex
+	subs      map[*updateSubscription]struct{}
 }
 
 // NewClientSideConnection creates a new ClientSideConnection.
 func NewClientSideConnection(client Client, tr transport.Transport, opts ...connection.ConnectionOption) *ClientSideConnection {
 	initState := NewInitializationState()
 	csc := &ClientSideConnection{
-		client:         client,
-		sessionUpdates: newSessionUpdateTracker(),
-		initState:      initState,
+		client:    client,
+		initState: initState,
+		subs:      make(map[*updateSubscription]struct{}),
 	}
-	csc.router = newClientRouterWithTracker(client, initState, csc.sessionUpdates)
+	csc.router = newClientRouterWithHook(client, initState, csc.publishUpdate)
 
 	csc.conn = connection.NewConnection(tr, csc.router.DispatchMethod, csc.router.DispatchNotification, opts...)
 
@@ -155,6 +175,41 @@ func NewClientSideConnection(client Client, tr transport.Transport, opts ...conn
 	}
 
 	return csc
+}
+
+// SubscribeUpdates returns a receive-only channel of SessionUpdate events for the given sessionID
+// (or all sessions if sessionID is empty) along with an unsubscribe function.
+// Calling the unsubscribe function stops delivery and closes the returned channel.
+func (c *ClientSideConnection) SubscribeUpdates(sessionID string) (<-chan schema.SessionUpdate, func()) {
+	sub := newUpdateSubscription(sessionID, c.conn.Done())
+
+	c.subsMu.Lock()
+	c.subs[sub] = struct{}{}
+	c.subsMu.Unlock()
+
+	unsubscribe := func() {
+		c.subsMu.Lock()
+		delete(c.subs, sub)
+		c.subsMu.Unlock()
+		sub.close()
+	}
+
+	return sub.out, unsubscribe
+}
+
+func (c *ClientSideConnection) publishUpdate(notif schema.UpdateSessionNotification) {
+	c.subsMu.Lock()
+	subs := make([]*updateSubscription, 0, len(c.subs))
+	for sub := range c.subs {
+		if sub.sessionID == "" || sub.sessionID == notif.SessionID {
+			subs = append(subs, sub)
+		}
+	}
+	c.subsMu.Unlock()
+
+	for _, sub := range subs {
+		sub.enqueue(notif.Update.Update)
+	}
 }
 
 // Connection returns the underlying connection.Connection.
@@ -266,20 +321,16 @@ func (c *ClientSideConnection) SetConfigOption(ctx context.Context, params schem
 	return &resp, nil
 }
 
-// Prompt sends a prompt to the agent and waits for all associated background session
-// update notifications to finish processing before returning.
+// Prompt sends a prompt to the agent and returns the PromptResponse immediately
+// once the agent accepts the prompt into the session. Streaming session updates
+// are delivered independently via SessionUpdate and SubscribeUpdates.
 func (c *ClientSideConnection) Prompt(ctx context.Context, params schema.PromptRequest) (*schema.PromptResponse, error) {
 	if err := c.initState.Require(ctx, MethodSessionPrompt); err != nil {
 		return nil, err
 	}
-	raw, reqErr := c.conn.SendRequest(ctx, MethodSessionPrompt, params)
-	waitErr := c.sessionUpdates.wait(ctx, params.SessionID)
-
-	if reqErr != nil {
-		return nil, reqErr
-	}
-	if waitErr != nil {
-		return nil, waitErr
+	raw, err := c.conn.SendRequest(ctx, MethodSessionPrompt, params)
+	if err != nil {
+		return nil, err
 	}
 
 	var resp schema.PromptResponse

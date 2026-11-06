@@ -358,7 +358,7 @@ Replace the v1 agent/client methods with spec-compliant v2 contracts.
 
 ## Epic 4: Streaming Prompt & Session Updates Engine
 
-### Task 4.1: Decoupled Prompt & Session Update Flow
+### Task 4.1: Decoupled Prompt & Session Update Flow [COMPLETED]
 * **Target Files**:
   * [apps/acp-sdk/pkg/acp/client.go](file:///home/jarl-charles/PycharmProjects/gogo_agent_harness/apps/acp-sdk/pkg/acp/client.go)
   * [apps/acp-sdk/pkg/acp/agent.go](file:///home/jarl-charles/PycharmProjects/gogo_agent_harness/apps/acp-sdk/pkg/acp/agent.go)

@@ -154,6 +154,32 @@ func (u StateUpdate) MarshalJSON() ([]byte, error) {
 	return json.Marshal(a)
 }
 
+// NewRunningStateUpdate creates a StateUpdate with state "running".
+func NewRunningStateUpdate() StateUpdate {
+	return StateUpdate{
+		SessionUpdate: "state_update",
+		State:         SessionStateRunning,
+	}
+}
+
+// NewIdleStateUpdate creates a StateUpdate with state "idle" and the given stopReason.
+func NewIdleStateUpdate(stopReason StopReason) StateUpdate {
+	sr := stopReason
+	return StateUpdate{
+		SessionUpdate: "state_update",
+		State:         SessionStateIdle,
+		StopReason:    &sr,
+	}
+}
+
+// NewRequiresActionStateUpdate creates a StateUpdate with state "requires_action".
+func NewRequiresActionStateUpdate() StateUpdate {
+	return StateUpdate{
+		SessionUpdate: "state_update",
+		State:         SessionStateRequiresAction,
+	}
+}
+
 // ToolCallContentChunkUpdate delivers a chunk of content produced by an in-progress tool call.
 type ToolCallContentChunkUpdate struct {
 	SessionUpdate string             `json:"sessionUpdate"` // "tool_call_content_chunk"
@@ -199,8 +225,9 @@ func (u ToolCallProgress) MarshalJSON() ([]byte, error) {
 	return json.Marshal(a)
 }
 
-// ToolCallUpdate is an alias for ToolCallProgress matching v2 naming.
+// ToolCallUpdate and SessionToolCallUpdate are aliases for ToolCallProgress matching v2 naming.
 type ToolCallUpdate = ToolCallProgress
+type SessionToolCallUpdate = ToolCallProgress
 
 // ToolCallStart represents the initial invocation of a tool call (legacy v1 discriminator).
 type ToolCallStart struct {
@@ -255,6 +282,9 @@ func (u TerminalUpdate) MarshalJSON() ([]byte, error) {
 	return json.Marshal(a)
 }
 
+// SessionTerminalUpdate is an alias for TerminalUpdate matching v2 naming.
+type SessionTerminalUpdate = TerminalUpdate
+
 // TerminalOutputChunk carries streamed output bytes from an agent terminal.
 type TerminalOutputChunk struct {
 	SessionUpdate string         `json:"sessionUpdate"` // "terminal_output_chunk"
@@ -273,6 +303,9 @@ func (u TerminalOutputChunk) MarshalJSON() ([]byte, error) {
 	}
 	return json.Marshal(a)
 }
+
+// SessionTerminalOutputChunk is an alias for TerminalOutputChunk matching v2 naming.
+type SessionTerminalOutputChunk = TerminalOutputChunk
 
 // PlanEntry represents a single step or goal in an agent plan.
 type PlanEntry struct {
@@ -299,6 +332,9 @@ func (u PlanUpdate) MarshalJSON() ([]byte, error) {
 	}
 	return json.Marshal(a)
 }
+
+// SessionPlanUpdate is an alias for PlanUpdate matching v2 naming.
+type SessionPlanUpdate = PlanUpdate
 
 // PlanRemovedUpdate signals the removal of a plan in ACP v2.
 type PlanRemovedUpdate struct {
