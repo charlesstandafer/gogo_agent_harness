@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"sync"
 
 	"github.com/charlesstandafer/gogo_agent_harness/apps/acp-sdk/pkg/connection"
@@ -524,9 +525,21 @@ func (c *ClientSideConnection) DidFocus(ctx context.Context, notif schema.DidFoc
 }
 
 func (c *ClientSideConnection) ExtMethod(ctx context.Context, method string, params any) (json.RawMessage, error) {
+	if !strings.HasPrefix(method, "_") {
+		return nil, connection.NewInvalidParamsError("ACP extension methods must start with '_'")
+	}
+	if err := c.initState.Require(ctx, method); err != nil {
+		return nil, err
+	}
 	return c.conn.SendRequest(ctx, method, params)
 }
 
 func (c *ClientSideConnection) ExtNotification(ctx context.Context, method string, params any) error {
+	if !strings.HasPrefix(method, "_") {
+		return connection.NewInvalidParamsError("ACP extension methods must start with '_'")
+	}
+	if err := c.initState.Require(ctx, method); err != nil {
+		return err
+	}
 	return c.conn.SendNotification(ctx, method, params)
 }

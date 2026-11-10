@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 
 	"github.com/charlesstandafer/gogo_agent_harness/apps/acp-sdk/pkg/connection"
@@ -145,23 +146,23 @@ func NewAgentRouter(agent Agent, initState *InitializationState) *MethodRouter {
 
 	r.RegisterInitialize(agent.Initialize)
 
-	r.RegisterMethod(MethodAuthLogin, makeMethodHandler(agent.Login))
-	r.RegisterMethod(MethodAuthLogout, makeMethodHandler(agent.Logout))
+	r.RegisterMethod(MethodAuthLogin, makeEmptyMethodHandler(agent.Login, &schema.LoginAuthResponse{}))
+	r.RegisterMethod(MethodAuthLogout, makeEmptyMethodHandler(agent.Logout, &schema.LogoutAuthResponse{}))
 	r.RegisterMethod(MethodProvidersList, makeMethodHandler(agent.ListProviders))
-	r.RegisterMethod(MethodProvidersSet, makeMethodHandler(agent.SetProvider))
-	r.RegisterMethod(MethodProvidersDisable, makeMethodHandler(agent.DisableProvider))
+	r.RegisterMethod(MethodProvidersSet, makeEmptyMethodHandler(agent.SetProvider, &schema.SetProviderResponse{}))
+	r.RegisterMethod(MethodProvidersDisable, makeEmptyMethodHandler(agent.DisableProvider, &schema.DisableProviderResponse{}))
 	r.RegisterMethod(MethodSessionNew, makeMethodHandler(agent.NewSession))
 	r.RegisterMethod(MethodSessionList, makeMethodHandler(agent.ListSessions))
-	r.RegisterMethod(MethodSessionDelete, makeMethodHandler(agent.DeleteSession))
+	r.RegisterMethod(MethodSessionDelete, makeEmptyMethodHandler(agent.DeleteSession, &schema.DeleteSessionResponse{}))
 	r.RegisterMethod(MethodSessionFork, makeMethodHandler(agent.ForkSession))
 	r.RegisterMethod(MethodSessionResume, makeMethodHandler(agent.ResumeSession))
-	r.RegisterMethod(MethodSessionClose, makeMethodHandler(agent.CloseSession))
+	r.RegisterMethod(MethodSessionClose, makeEmptyMethodHandler(agent.CloseSession, &schema.CloseSessionResponse{}))
 	r.RegisterMethod(MethodSessionSetConfigOption, makeMethodHandler(agent.SetConfigOption))
 	r.RegisterMethod(MethodSessionPrompt, makeMethodHandler(agent.Prompt))
 	r.RegisterMethod(MethodMcpMessage, makeMethodHandler(agent.McpMessage))
 	r.RegisterMethod(MethodNesStart, makeMethodHandler(agent.StartNes))
 	r.RegisterMethod(MethodNesSuggest, makeMethodHandler(agent.SuggestNes))
-	r.RegisterMethod(MethodNesClose, makeMethodHandler(agent.CloseNes))
+	r.RegisterMethod(MethodNesClose, makeEmptyMethodHandler(agent.CloseNes, &schema.CloseNesResponse{}))
 
 	r.RegisterNotification(MethodSessionCancel, makeNotificationHandler(agent.CancelSession))
 	r.RegisterNotification(MethodMcpMessage, makeNotificationHandler(agent.NotifyMcp))
@@ -189,7 +190,7 @@ func newClientRouterWithHook(client Client, initState *InitializationState, onUp
 	r.RegisterMethod(MethodSessionRequestPermission, makeMethodHandler(client.RequestPermission))
 	r.RegisterMethod(MethodMcpConnect, makeMethodHandler(client.ConnectMcp))
 	r.RegisterMethod(MethodMcpMessage, makeMethodHandler(client.McpMessage))
-	r.RegisterMethod(MethodMcpDisconnect, makeMethodHandler(client.DisconnectMcp))
+	r.RegisterMethod(MethodMcpDisconnect, makeEmptyMethodHandler(client.DisconnectMcp, &schema.DisconnectMcpResponse{}))
 	r.RegisterMethod(MethodElicitationCreate, makeMethodHandler(client.CreateElicitation))
 
 	r.RegisterNotification(MethodSessionUpdate, func(ctx context.Context, _ string, raw json.RawMessage) error {
@@ -217,6 +218,36 @@ func makeMethodHandler[Req any, Resp any](fn func(ctx context.Context, req Req) 
 			return nil, err
 		}
 		return fn(ctx, req)
+	}
+}
+
+func isNil(val any) bool {
+	if val == nil {
+		return true
+	}
+	v := reflect.ValueOf(val)
+	switch v.Kind() {
+	case reflect.Ptr, reflect.Map, reflect.Slice, reflect.Interface:
+		return v.IsNil()
+	default:
+		return false
+	}
+}
+
+func makeEmptyMethodHandler[Req any, Resp any](fn func(ctx context.Context, req Req) (Resp, error), emptyDefault any) connection.MethodHandler {
+	return func(ctx context.Context, _ string, raw json.RawMessage) (any, error) {
+		var req Req
+		if err := decodeParams(raw, &req); err != nil {
+			return nil, err
+		}
+		res, err := fn(ctx, req)
+		if err != nil {
+			return nil, err
+		}
+		if isNil(res) {
+			return emptyDefault, nil
+		}
+		return res, nil
 	}
 }
 

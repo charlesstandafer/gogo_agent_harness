@@ -161,4 +161,56 @@ func TestConnection(t *testing.T) {
 
 		wg.Wait()
 	})
+
+	t.Run("EarlyCancellation", func(t *testing.T) {
+		t1, t2 := transport.NewMemoryTransportPair(10)
+		defer func() {
+			_ = t1.Close()
+			_ = t2.Close()
+		}()
+
+		handlerInvoked := atomic.Bool{}
+		c2 := connection.NewConnection(t2, func(ctx context.Context, method string, params json.RawMessage) (any, error) {
+			handlerInvoked.Store(true)
+			return "done", nil
+		}, nil)
+		defer func() { _ = c2.Close() }()
+
+		// Direct transport sends to t1 so c2 receives them in specific order:
+		// 1. cancel request 42 before request 42 arrives
+		cancelMsg := []byte(`{"jsonrpc":"2.0","method":"$/cancel_request","params":{"requestId":42}}`)
+		if err := t1.Send(context.Background(), cancelMsg); err != nil {
+			t.Fatalf("send cancel: %v", err)
+		}
+
+		// 2. Now send request 42
+		reqMsg := []byte(`{"jsonrpc":"2.0","id":42,"method":"slow_job","params":{}}`)
+		if err := t1.Send(context.Background(), reqMsg); err != nil {
+			t.Fatalf("send req: %v", err)
+		}
+
+		// Read response from t1
+		respCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		respBytes, err := t1.Receive(respCtx)
+		if err != nil {
+			t.Fatalf("receive response: %v", err)
+		}
+
+		var resp struct {
+			ID    int `json:"id"`
+			Error *struct {
+				Code    int    `json:"code"`
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal(respBytes, &resp); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+
+		if resp.Error == nil || resp.Error.Code != -32800 {
+			t.Fatalf("expected error code -32800 (RequestCancelled), got %+v", resp.Error)
+		}
+	})
 }
+

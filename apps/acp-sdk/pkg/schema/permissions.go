@@ -89,7 +89,99 @@ func (a AnyPermissionOutcome) MarshalJSON() ([]byte, error) {
 	return json.Marshal(a.Outcome)
 }
 
-// PermissionToolCallRef is the tool call reference inside RequestPermissionRequest.
+// PermissionSubject represents context about an operation requiring permission.
+type PermissionSubject interface {
+	PermissionSubjectType() string
+}
+
+// ToolCallPermissionSubject indicates permission is requested for a tool call.
+type ToolCallPermissionSubject struct {
+	Type     string         `json:"type"` // "tool_call"
+	ToolCall ToolCallUpdate `json:"toolCall"`
+}
+
+func (s ToolCallPermissionSubject) PermissionSubjectType() string { return "tool_call" }
+
+// CommandPermissionSubject indicates permission is requested before running a command.
+type CommandPermissionSubject struct {
+	Type       string  `json:"type"` // "command"
+	Command    string  `json:"command"`
+	Cwd        string  `json:"cwd"`
+	ToolCallID *string `json:"toolCallId,omitempty"`
+}
+
+func (s CommandPermissionSubject) PermissionSubjectType() string { return "command" }
+
+// GenericPermissionSubject represents a custom or extension permission subject.
+type GenericPermissionSubject struct {
+	Type  string         `json:"type"`
+	Extra map[string]any `json:"-"`
+}
+
+func (s GenericPermissionSubject) PermissionSubjectType() string { return s.Type }
+
+func (s GenericPermissionSubject) MarshalJSON() ([]byte, error) {
+	m := make(map[string]any)
+	for k, v := range s.Extra {
+		m[k] = v
+	}
+	m["type"] = s.Type
+	return json.Marshal(m)
+}
+
+// UnmarshalPermissionSubject parses JSON into a concrete PermissionSubject.
+func UnmarshalPermissionSubject(data []byte) (PermissionSubject, error) {
+	var raw struct {
+		Type string `json:"type"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return nil, fmt.Errorf("unmarshal permission subject: %w", err)
+	}
+	switch raw.Type {
+	case "tool_call":
+		var s ToolCallPermissionSubject
+		if err := json.Unmarshal(data, &s); err != nil {
+			return nil, err
+		}
+		return s, nil
+	case "command":
+		var s CommandPermissionSubject
+		if err := json.Unmarshal(data, &s); err != nil {
+			return nil, err
+		}
+		return s, nil
+	default:
+		var extra map[string]any
+		_ = json.Unmarshal(data, &extra)
+		return GenericPermissionSubject{
+			Type:  raw.Type,
+			Extra: extra,
+		}, nil
+	}
+}
+
+// AnyPermissionSubject wraps a polymorphic PermissionSubject for JSON unmarshaling.
+type AnyPermissionSubject struct {
+	Subject PermissionSubject
+}
+
+func (a *AnyPermissionSubject) UnmarshalJSON(data []byte) error {
+	s, err := UnmarshalPermissionSubject(data)
+	if err != nil {
+		return err
+	}
+	a.Subject = s
+	return nil
+}
+
+func (a AnyPermissionSubject) MarshalJSON() ([]byte, error) {
+	if a.Subject == nil {
+		return []byte("null"), nil
+	}
+	return json.Marshal(a.Subject)
+}
+
+// PermissionToolCallRef is kept for legacy draft compatibility.
 type PermissionToolCallRef struct {
 	ToolCallID string         `json:"toolCallId"`
 	FieldMeta  map[string]any `json:"_meta,omitempty"`
@@ -97,10 +189,13 @@ type PermissionToolCallRef struct {
 
 // RequestPermissionRequest is the payload for the "session/request_permission" RPC request.
 type RequestPermissionRequest struct {
-	SessionID string                `json:"sessionId"`
-	ToolCall  PermissionToolCallRef `json:"toolCall"`
-	Options   []PermissionOption    `json:"options"`
-	FieldMeta map[string]any        `json:"_meta,omitempty"`
+	SessionID   string                 `json:"sessionId"`
+	Title       string                 `json:"title,omitempty"`
+	Description *string                `json:"description,omitempty"`
+	Subject     *AnyPermissionSubject  `json:"subject,omitempty"`
+	Options     []PermissionOption     `json:"options"`
+	ToolCall    *PermissionToolCallRef `json:"toolCall,omitempty"`
+	FieldMeta   map[string]any         `json:"_meta,omitempty"`
 }
 
 // RequestPermissionResponse is the response to "session/request_permission".
@@ -108,3 +203,4 @@ type RequestPermissionResponse struct {
 	Outcome   AnyPermissionOutcome `json:"outcome"`
 	FieldMeta map[string]any       `json:"_meta,omitempty"`
 }
+

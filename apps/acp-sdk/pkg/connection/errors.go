@@ -15,7 +15,7 @@ const (
 	CodeInternalError  = -32603
 
 	// ACP-specific error codes.
-	CodeRequestCancelled = -32000
+	CodeRequestCancelled = -32800
 	CodeAuthRequired     = -32001
 )
 

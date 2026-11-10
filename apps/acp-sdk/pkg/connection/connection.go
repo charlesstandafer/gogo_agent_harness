@@ -73,6 +73,7 @@ type Connection struct {
 	pending             map[string]chan responseOutcome
 	incomingMu          sync.Mutex
 	incomingCancels     map[string]context.CancelFunc
+	cancelledEarly      map[string]struct{}
 	reqWg               sync.WaitGroup
 	observersMu         sync.RWMutex
 	observers           []StreamObserver
@@ -94,6 +95,7 @@ func NewConnection(tr transport.Transport, methodH MethodHandler, notifH Notific
 		supervisor:          sup,
 		pending:             make(map[string]chan responseOutcome),
 		incomingCancels:     make(map[string]context.CancelFunc),
+		cancelledEarly:      make(map[string]struct{}),
 		methodHandler:       methodH,
 		notificationHandler: notifH,
 		notifSignal:         make(chan struct{}, 1),
@@ -340,20 +342,25 @@ func (c *Connection) processMessage(msg jsonrpcMessage) {
 		}
 
 		c.reqWg.Add(1)
+		reqCtx, cancel := context.WithCancel(c.supervisor.Context())
+		c.incomingMu.Lock()
+		if _, alreadyCancelled := c.cancelledEarly[idKey]; alreadyCancelled {
+			cancel()
+			delete(c.cancelledEarly, idKey)
+		}
+		c.incomingCancels[idKey] = cancel
+		c.incomingMu.Unlock()
+
 		if _, err := c.supervisor.Go(func(ctx context.Context) error {
 			defer c.reqWg.Done()
 			if isInit {
 				defer close(initDone)
 			}
 
-			reqCtx, cancel := context.WithCancel(ctx)
-			c.incomingMu.Lock()
-			c.incomingCancels[idKey] = cancel
-			c.incomingMu.Unlock()
-
 			defer func() {
 				c.incomingMu.Lock()
 				delete(c.incomingCancels, idKey)
+				delete(c.cancelledEarly, idKey)
 				c.incomingMu.Unlock()
 				cancel()
 			}()
@@ -362,7 +369,9 @@ func (c *Connection) processMessage(msg jsonrpcMessage) {
 			resp.JSONRPC = "2.0"
 			resp.ID = msg.ID
 
-			if c.methodHandler == nil {
+			if reqCtx.Err() != nil {
+				resp.Error = NewRequestCancelledError()
+			} else if c.methodHandler == nil {
 				resp.Error = NewMethodNotFoundError(msg.Method)
 			} else {
 				res, err := c.methodHandler(reqCtx, msg.Method, msg.Params)
@@ -457,11 +466,12 @@ func (c *Connection) handleCancelRequest(params json.RawMessage) {
 
 	c.incomingMu.Lock()
 	cancel, found := c.incomingCancels[idKey]
-	c.incomingMu.Unlock()
-
 	if found && cancel != nil {
 		cancel()
+	} else {
+		c.cancelledEarly[idKey] = struct{}{}
 	}
+	c.incomingMu.Unlock()
 }
 
 func (c *Connection) notificationLoop(ctx context.Context) error {

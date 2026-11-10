@@ -424,14 +424,23 @@ func TestMethodRouterExtensionAndUnknownDispatch(t *testing.T) {
 		t.Errorf("unexpected ExtMethod response: %+v", extResp)
 	}
 
-	// 2. Non-extension unknown call "vendor/status" returns error code -32601 (MethodNotFound)
+	// 2. Non-extension call to ExtMethod returns CodeInvalidParams (-32602)
 	_, err = clientConn.ExtMethod(ctx, "vendor/status", map[string]string{"ping": "pong"})
 	if err == nil {
 		t.Fatal("expected error for non-extension unknown method 'vendor/status', got nil")
 	}
 	var reqErr *connection.RequestError
+	if !errors.As(err, &reqErr) || reqErr.Code != connection.CodeInvalidParams {
+		t.Fatalf("expected CodeInvalidParams (-32602) for 'vendor/status' via ExtMethod, got %v", err)
+	}
+
+	// 2b. Direct call across connection to unknown non-extension method returns CodeMethodNotFound (-32601)
+	_, err = clientConn.Connection().SendRequest(ctx, "vendor/status", map[string]string{"ping": "pong"})
+	if err == nil {
+		t.Fatal("expected error for direct unknown method 'vendor/status', got nil")
+	}
 	if !errors.As(err, &reqErr) || reqErr.Code != connection.CodeMethodNotFound {
-		t.Fatalf("expected CodeMethodNotFound (-32601) for 'vendor/status', got %v", err)
+		t.Fatalf("expected CodeMethodNotFound (-32601) for direct 'vendor/status', got %v", err)
 	}
 
 	// 3. Unimplemented standard method on agent returns -32601 (MethodNotFound)
@@ -443,10 +452,13 @@ func TestMethodRouterExtensionAndUnknownDispatch(t *testing.T) {
 		t.Fatalf("expected CodeMethodNotFound (-32601) for unimplemented Login, got %v", err)
 	}
 
-	// 4. Notifications: non-extension unknown notification "vendor/event" is ignored,
-	// while "_vendor/event" routes to ExtNotification, and neither produces wire errors.
-	if err := clientConn.ExtNotification(ctx, "vendor/event", map[string]any{"x": 1}); err != nil {
-		t.Fatalf("ExtNotification send failed: %v", err)
+	// 4. Notifications: non-extension unknown notification "vendor/event" sent across connection is ignored,
+	// while "_vendor/event" routes to ExtNotification. Calling ExtNotification without "_" returns error.
+	if err := clientConn.Connection().SendNotification(ctx, "vendor/event", map[string]any{"x": 1}); err != nil {
+		t.Fatalf("SendNotification send failed: %v", err)
+	}
+	if err := clientConn.ExtNotification(ctx, "vendor/event", map[string]any{"x": 1}); err == nil {
+		t.Fatal("expected error for non-extension method in ExtNotification, got nil")
 	}
 	if err := clientConn.ExtNotification(ctx, "_vendor/event", map[string]any{"x": 2}); err != nil {
 		t.Fatalf("ExtNotification send failed: %v", err)
@@ -714,5 +726,87 @@ func TestNoticeAndCompactionUpdatesReachClient(t *testing.T) {
 	}
 	if chunk, ok := got[2].(schema.SessionCompactionSummaryChunk); !ok || chunk.CompactionID != "cmp-1" {
 		t.Errorf("expected SessionCompactionSummaryChunk, got %#v", got[2])
+	}
+}
+
+type emptyMethodAgent struct {
+	acp.UnimplementedAgent
+}
+
+func (e *emptyMethodAgent) Initialize(ctx context.Context, req schema.InitializeRequest) (*schema.InitializeResponse, error) {
+	return &schema.InitializeResponse{
+		ProtocolVersion: acp.ProtocolVersion,
+		Info: schema.Implementation{
+			Name:    "empty-agent",
+			Version: "1.0.0",
+		},
+	}, nil
+}
+
+func (e *emptyMethodAgent) CloseSession(ctx context.Context, req schema.CloseSessionRequest) (*schema.CloseSessionResponse, error) {
+	return nil, nil // Handler returns nil, nil
+}
+
+func (e *emptyMethodAgent) Login(ctx context.Context, req schema.LoginAuthRequest) (*schema.LoginAuthResponse, error) {
+	return nil, nil // Handler returns nil, nil
+}
+
+func TestEmptyResponseWireFormat(t *testing.T) {
+	t1, t2 := transport.NewMemoryTransportPair(50)
+	defer func() {
+		_ = t1.Close()
+		_ = t2.Close()
+	}()
+
+	agent := &emptyMethodAgent{}
+	client := &mockClient{}
+
+	initStateAgent := acp.NewInitializationState()
+	agentRouter := acp.NewAgentRouter(agent, initStateAgent)
+	agentConn := connection.NewConnection(t2, agentRouter.DispatchMethod, agentRouter.DispatchNotification)
+	defer func() { _ = agentConn.Close() }()
+
+	initStateClient := acp.NewInitializationState()
+	clientRouter := acp.NewClientRouter(client, initStateClient)
+	clientConn := connection.NewConnection(t1, clientRouter.DispatchMethod, clientRouter.DispatchNotification)
+	defer func() { _ = clientConn.Close() }()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	// Initialize
+	initReq := schema.InitializeRequest{
+		ProtocolVersion: acp.ProtocolVersion,
+		Info: schema.Implementation{
+			Name:    "test-client",
+			Version: "1.0.0",
+		},
+	}
+	rawResp, err := clientConn.SendRequest(ctx, acp.MethodInitialize, initReq)
+	if err != nil {
+		t.Fatalf("initialize failed: %v", err)
+	}
+	var initResp schema.InitializeResponse
+	if err := json.Unmarshal(rawResp, &initResp); err != nil {
+		t.Fatalf("unmarshal initResp: %v", err)
+	}
+	_ = initStateClient.Complete(initResp)
+
+	// Call CloseSession which returns nil, nil from agent
+	rawClose, err := clientConn.SendRequest(ctx, acp.MethodSessionClose, schema.CloseSessionRequest{SessionID: "s1"})
+	if err != nil {
+		t.Fatalf("CloseSession failed: %v", err)
+	}
+	if string(rawClose) != "{}" {
+		t.Fatalf("expected wire response for session/close to be '{}', got %s", string(rawClose))
+	}
+
+	// Call Login which returns nil, nil from agent
+	rawLogin, err := clientConn.SendRequest(ctx, acp.MethodAuthLogin, schema.LoginAuthRequest{MethodID: "token"})
+	if err != nil {
+		t.Fatalf("Login failed: %v", err)
+	}
+	if string(rawLogin) != "{}" {
+		t.Fatalf("expected wire response for auth/login to be '{}', got %s", string(rawLogin))
 	}
 }
