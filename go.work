@@ -1,3 +1,7 @@
-go 1.27.0
+go 1.27.4
 
-use ./apps/acp-sdk
+use (
+	./apps/acp-sdk
+	./apps/tui
+)
+
