@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 	"github.com/charlesstandafer/gogo_agent_harness/apps/tui/internal/registry"
 	"github.com/charlesstandafer/gogo_agent_harness/apps/tui/internal/ui"
 )
@@ -187,9 +186,6 @@ func TestApp_SmallTerminalScalingAndPagination(t *testing.T) {
 			}
 			detailLines := strings.Split(detailView, "\n")
 			if len(detailLines) > sz.height {
-				for idx, l := range detailLines {
-					t.Logf("detail line %02d (len %d): %q", idx+1, lipgloss.Width(l), l)
-				}
 				t.Errorf("rendered detail view has %d lines, which exceeds terminal height %d", len(detailLines), sz.height)
 			}
 		})

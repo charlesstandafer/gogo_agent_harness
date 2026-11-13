@@ -68,16 +68,20 @@ func (m *Model) updateContent() {
 	}
 
 	a := m.agent
-	contentWidth := max(20, m.width-6)
+	contentWidth := max(14, m.width-6)
 
 	var sb strings.Builder
 
 	// In compact mode, show clear return guidance at the top
 	if m.isCompact {
+		hintText := "← Press [Tab/Esc] to return"
+		if contentWidth >= 44 {
+			hintText = "← Press [Tab] or [Esc] to return to Agent List"
+		}
 		backHint := lipgloss.NewStyle().
 			Bold(true).
 			Foreground(theme.ColorAccent).
-			Render("← Press [Tab] or [Esc] to return to Agent List")
+			Render(hintText)
 		sb.WriteString(backHint + "\n\n")
 	}
 
@@ -182,11 +186,11 @@ func (m Model) View() string {
 		titleStyle = theme.ActivePanelTitle
 	}
 
-	contentWidth := max(20, m.width-4)
-	contentHeight := max(5, m.height-2)
+	innerBoxWidth := max(16, m.width-2)
+	innerBoxHeight := max(1, m.height-2)
 
 	title := titleStyle.Render(" Agent Inspector ")
 	body := m.viewport.View()
 
-	return boxStyle.Width(contentWidth).Height(contentHeight).Render(title + "\n" + body)
+	return boxStyle.Width(innerBoxWidth).Height(innerBoxHeight).Render(title + "\n" + body)
 }
