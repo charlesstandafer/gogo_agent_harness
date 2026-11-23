@@ -128,13 +128,22 @@ type AgentCapabilities struct {
 
 // AuthMethod describes an authentication method supported by the agent in ACP v2.
 type AuthMethod struct {
-	Type        string         `json:"type"` // "terminal", "agent", or custom extension
-	MethodID    string         `json:"methodId"`
+	Type        string         `json:"type,omitempty"` // "terminal", "agent", or custom extension
+	MethodID    string         `json:"methodId,omitempty"`
+	ID          string         `json:"id,omitempty"`
 	Name        string         `json:"name"`
 	Description string         `json:"description,omitempty"`
 	Args        []string       `json:"args,omitempty"`
 	Env         []EnvVariable  `json:"env,omitempty"`
 	FieldMeta   map[string]any `json:"_meta,omitempty"`
+}
+
+// GetMethodID returns MethodID if populated, or falls back to ID (for v1/v2 compatibility).
+func (m AuthMethod) GetMethodID() string {
+	if m.MethodID != "" {
+		return m.MethodID
+	}
+	return m.ID
 }
 
 // InitializeRequest is the payload for the "initialize" RPC request in ACP v2.
@@ -147,11 +156,24 @@ type InitializeRequest struct {
 
 // InitializeResponse is the response to the "initialize" RPC request in ACP v2.
 type InitializeResponse struct {
-	ProtocolVersion int                `json:"protocolVersion"`
-	Info            Implementation     `json:"info"`
-	Capabilities    *AgentCapabilities `json:"capabilities,omitempty"`
-	AuthMethods     []AuthMethod       `json:"authMethods,omitempty"`
-	FieldMeta       map[string]any     `json:"_meta,omitempty"`
+	ProtocolVersion   int                `json:"protocolVersion"`
+	Info              Implementation     `json:"info"`
+	AgentInfo         *Implementation    `json:"agentInfo,omitempty"`
+	Capabilities      *AgentCapabilities `json:"capabilities,omitempty"`
+	AgentCapabilities map[string]any     `json:"agentCapabilities,omitempty"`
+	AuthMethods       []AuthMethod       `json:"authMethods,omitempty"`
+	FieldMeta         map[string]any     `json:"_meta,omitempty"`
+}
+
+// EffectiveInfo returns Info if populated, or falls back to AgentInfo.
+func (r InitializeResponse) EffectiveInfo() Implementation {
+	if r.Info.Name != "" || r.Info.Version != "" {
+		return r.Info
+	}
+	if r.AgentInfo != nil {
+		return *r.AgentInfo
+	}
+	return r.Info
 }
 
 // LoginAuthRequest is the payload for the "auth/login" RPC request in ACP v2.

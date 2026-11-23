@@ -3,6 +3,7 @@ package acp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -230,6 +231,12 @@ func (c *ClientSideConnection) Done() <-chan struct{} {
 
 // Agent Calls (Client calls Agent across the wire)
 
+// SetAllowLegacyProtocol enables or disables accepting protocolVersion 1 in InitializeResponse
+// for agents (like `agy acp`) that advertise protocolVersion 1 while supporting v2 session methods.
+func (c *ClientSideConnection) SetAllowLegacyProtocol(allow bool) {
+	c.initState.SetAllowLegacyProtocol(allow)
+}
+
 func (c *ClientSideConnection) Initialize(ctx context.Context, params schema.InitializeRequest) (*schema.InitializeResponse, error) {
 	if err := c.initState.Begin(params); err != nil {
 		return nil, err
@@ -244,8 +251,35 @@ func (c *ClientSideConnection) Initialize(ctx context.Context, params schema.Ini
 		c.initState.Fail(err)
 		return nil, fmt.Errorf("unmarshal InitializeResponse: %w", err)
 	}
+	if resp.Info.Name == "" && resp.AgentInfo != nil {
+		resp.Info = *resp.AgentInfo
+	}
 	if err := c.initState.Complete(resp); err != nil {
 		return nil, err
+	}
+	return &resp, nil
+}
+
+// Authenticate sends the "authenticate" JSON-RPC request (used by agents like Antigravity ACP)
+// and falls back to "auth/login" if "authenticate" returns MethodNotFound.
+func (c *ClientSideConnection) Authenticate(ctx context.Context, req schema.LoginAuthRequest) (*schema.LoginAuthResponse, error) {
+	if err := c.initState.Require(ctx, MethodAuthenticate); err != nil {
+		return nil, err
+	}
+	raw, err := c.conn.SendRequest(ctx, MethodAuthenticate, req)
+	if err != nil {
+		var reqErr *connection.RequestError
+		if errors.As(err, &reqErr) && reqErr.Code == connection.CodeMethodNotFound {
+			return c.Login(ctx, req)
+		}
+		return nil, err
+	}
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil, nil
+	}
+	var resp schema.LoginAuthResponse
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return nil, fmt.Errorf("unmarshal LoginAuthResponse: %w", err)
 	}
 	return &resp, nil
 }

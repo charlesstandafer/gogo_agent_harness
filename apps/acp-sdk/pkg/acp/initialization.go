@@ -35,11 +35,12 @@ func (p InitPhase) String() string {
 
 // InitializationState manages the handshake state machine and validates ACP v2 protocol versions.
 type InitializationState struct {
-	mu        sync.Mutex
-	phase     InitPhase
-	failure   error
-	ready     chan struct{}
-	closeOnce sync.Once
+	mu               sync.Mutex
+	phase            InitPhase
+	failure          error
+	ready            chan struct{}
+	closeOnce        sync.Once
+	allowLegacyProto bool
 }
 
 // NewInitializationState creates a new InitializationState in the uninitialized phase.
@@ -48,6 +49,14 @@ func NewInitializationState() *InitializationState {
 		phase: PhaseUninitialized,
 		ready: make(chan struct{}),
 	}
+}
+
+// SetAllowLegacyProtocol configures whether the client accepts protocolVersion 1 in InitializeResponse
+// from agents that negotiate v1/v2 compatibility (such as `agy acp`).
+func (s *InitializationState) SetAllowLegacyProtocol(allow bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.allowLegacyProto = allow
 }
 
 // Phase returns the current InitPhase thread-safely.
@@ -90,7 +99,7 @@ func (s *InitializationState) Complete(resp schema.InitializeResponse) error {
 		})
 	}
 
-	if resp.ProtocolVersion != ProtocolVersion {
+	if resp.ProtocolVersion != ProtocolVersion && !(s.allowLegacyProto && resp.ProtocolVersion == 1) {
 		return connection.NewInvalidRequestError(map[string]any{
 			"expectedProtocolVersion": ProtocolVersion,
 			"receivedProtocolVersion": resp.ProtocolVersion,

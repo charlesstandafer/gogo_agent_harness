@@ -33,12 +33,14 @@ func (r PromptRequest) Validate() error {
 	return nil
 }
 
-// PromptResponse is the response acknowledging that a user prompt was inserted into the ACP conversation.
-// Processing and completion are reported separately through state_update session updates.
-// Notice: In ACP v2, PromptResponse MUST NOT contain stopReason.
+// PromptResponse is the response acknowledging that a user prompt was inserted or completed in the ACP conversation.
+// In pure async ACP v2, PromptResponse returns MessageID while completion arrives via StateUpdate;
+// in synchronous or hybrid v1/v2 servers (such as agy acp), PromptResponse returns StopReason and Usage upon turn completion.
 type PromptResponse struct {
-	MessageID string         `json:"messageId"`
-	FieldMeta map[string]any `json:"_meta,omitempty"`
+	MessageID  string         `json:"messageId,omitempty"`
+	StopReason StopReason     `json:"stopReason,omitempty"`
+	Usage      *Usage         `json:"usage,omitempty"`
+	FieldMeta  map[string]any `json:"_meta,omitempty"`
 }
 
 // Validate checks that required messageId is populated.

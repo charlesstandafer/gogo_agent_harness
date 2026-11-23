@@ -7,6 +7,7 @@ const ProtocolVersion = 2
 const (
 	MethodInitialize             = "initialize"
 	MethodAuthLogin              = "auth/login"
+	MethodAuthenticate           = "authenticate"
 	MethodAuthLogout             = "auth/logout"
 	MethodProvidersList          = "providers/list"
 	MethodProvidersSet           = "providers/set"

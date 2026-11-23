@@ -6,6 +6,7 @@ import "github.com/charlesstandafer/gogo_agent_harness/apps/acp-sdk/pkg/schema"
 const (
 	MethodInitialize             = schema.MethodInitialize
 	MethodAuthLogin              = schema.MethodAuthLogin
+	MethodAuthenticate           = schema.MethodAuthenticate
 	MethodAuthLogout             = schema.MethodAuthLogout
 	MethodProvidersList          = schema.MethodProvidersList
 	MethodProvidersSet           = schema.MethodProvidersSet

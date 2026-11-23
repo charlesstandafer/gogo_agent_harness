@@ -22,10 +22,62 @@ func (r NewSessionRequest) MarshalJSON() ([]byte, error) {
 	return json.Marshal(a)
 }
 
+// ModelInfo describes an available model advertised by an ACP session.
+type ModelInfo struct {
+	ID          string         `json:"id,omitempty"`
+	ModelID     string         `json:"modelId,omitempty"`
+	Name        string         `json:"name"`
+	Description string         `json:"description,omitempty"`
+	FieldMeta   map[string]any `json:"_meta,omitempty"`
+}
+
+// GetID returns whichever model identifier field is populated (modelId or id).
+func (m ModelInfo) GetID() string {
+	if m.ModelID != "" {
+		return m.ModelID
+	}
+	return m.ID
+}
+
+// SessionModels describes the models catalog returned on session instantiation.
+type SessionModels struct {
+	CurrentModelID  string         `json:"currentModelId,omitempty"`
+	AvailableModels []ModelInfo    `json:"availableModels,omitempty"`
+	FieldMeta       map[string]any `json:"_meta,omitempty"`
+}
+
+// ModeInfo describes an execution mode advertised by an ACP session.
+type ModeInfo struct {
+	ID          string         `json:"id"`
+	Name        string         `json:"name"`
+	Description string         `json:"description,omitempty"`
+	FieldMeta   map[string]any `json:"_meta,omitempty"`
+}
+
+// SessionModes describes the available execution modes returned on session instantiation.
+type SessionModes struct {
+	CurrentModeID  string         `json:"currentModeId,omitempty"`
+	AvailableModes []ModeInfo     `json:"availableModes,omitempty"`
+	FieldMeta      map[string]any `json:"_meta,omitempty"`
+}
+
 // NewSessionResponse is the response to "session/new".
 type NewSessionResponse struct {
-	SessionID string         `json:"sessionId"`
-	FieldMeta map[string]any `json:"_meta,omitempty"`
+	SessionID     string         `json:"sessionId"`
+	ConfigOptions []ConfigOption `json:"configOptions,omitempty"`
+	Models        *SessionModels `json:"models,omitempty"`
+	Modes         *SessionModes  `json:"modes,omitempty"`
+	FieldMeta     map[string]any `json:"_meta,omitempty"`
+}
+
+// ConfigOptionByID looks up a session ConfigOption by its ID (e.g. "model", "thought_level", "mode").
+func (r NewSessionResponse) ConfigOptionByID(id string) (ConfigOption, bool) {
+	for _, opt := range r.ConfigOptions {
+		if opt.ID == id {
+			return opt, true
+		}
+	}
+	return ConfigOption{}, false
 }
 
 // SessionInfo describes a session in "session/list".
@@ -124,6 +176,7 @@ type ConfigOption struct {
 	Type         string         `json:"type"` // "select" or "boolean"
 	ID           string         `json:"id"`
 	Name         string         `json:"name"`
+	Category     string         `json:"category,omitempty"`
 	Description  string         `json:"description,omitempty"`
 	CurrentValue any            `json:"currentValue"`
 	Options      []SelectOption `json:"options,omitempty"`
