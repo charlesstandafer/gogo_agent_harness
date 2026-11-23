@@ -1,14 +1,21 @@
 package registry_test
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"io"
 	"net/http"
-	"net/http/httptest"
 	"testing"
-	"time"
 
 	"github.com/charlesstandafer/gogo_agent_harness/apps/tui/internal/registry"
 )
+
+type roundTripFunc func(req *http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
+}
 
 func TestClient_Fetch_EndpointSuccess(t *testing.T) {
 	mockJSON := `{
@@ -31,14 +38,19 @@ func TestClient_Fetch_EndpointSuccess(t *testing.T) {
 		]
 	}`
 
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(mockJSON))
-	}))
-	defer server.Close()
+	hc := &http.Client{
+		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     http.Header{"Content-Type": []string{"application/json"}},
+				Body:       io.NopCloser(bytes.NewReader([]byte(mockJSON))),
+			}, nil
+		}),
+	}
 
 	client := registry.NewClient(
-		registry.WithURL(server.URL),
+		registry.WithURL("https://example.test/registry.json"),
+		registry.WithHTTPClient(hc),
 	)
 
 	ctx := context.Background()
@@ -60,10 +72,14 @@ func TestClient_Fetch_EndpointSuccess(t *testing.T) {
 }
 
 func TestClient_Fetch_EndpointError(t *testing.T) {
-	// 1. Connection error (unreachable port)
+	// 1. Connection error
 	client := registry.NewClient(
-		registry.WithURL("http://127.0.0.1:59999/registry.json"),
-		registry.WithHTTPClient(&http.Client{Timeout: 50 * time.Millisecond}),
+		registry.WithURL("https://example.test/registry.json"),
+		registry.WithHTTPClient(&http.Client{
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				return nil, errors.New("connection refused")
+			}),
+		}),
 	)
 
 	ctx := context.Background()
@@ -73,10 +89,17 @@ func TestClient_Fetch_EndpointError(t *testing.T) {
 	}
 
 	// 2. HTTP 404 error
-	server := httptest.NewServer(http.NotFoundHandler())
-	defer server.Close()
-
-	client404 := registry.NewClient(registry.WithURL(server.URL))
+	client404 := registry.NewClient(
+		registry.WithURL("https://example.test/registry.json"),
+		registry.WithHTTPClient(&http.Client{
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				return &http.Response{
+					StatusCode: http.StatusNotFound,
+					Body:       io.NopCloser(bytes.NewReader(nil)),
+				}, nil
+			}),
+		}),
+	)
 	_, err = client404.Fetch(ctx)
 	if err == nil {
 		t.Fatal("expected error on HTTP 404, got nil")

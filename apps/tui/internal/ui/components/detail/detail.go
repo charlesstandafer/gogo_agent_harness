@@ -13,12 +13,16 @@ import (
 
 // Model represents the detail/inspector panel.
 type Model struct {
-	agent     *registry.Agent
-	viewport  viewport.Model
-	width     int
-	height    int
-	isFocused bool
-	isCompact bool
+	agent        *registry.Agent
+	status       registry.InstallStatus
+	hasStatus    bool
+	installing   bool
+	installError string
+	viewport     viewport.Model
+	width        int
+	height       int
+	isFocused    bool
+	isCompact    bool
 }
 
 // New creates a new detail inspector model.
@@ -31,7 +35,28 @@ func New() Model {
 
 // SetAgent updates the currently inspected agent.
 func (m *Model) SetAgent(a *registry.Agent) {
+	if m.agent == nil || a == nil || m.agent.ID != a.ID {
+		m.installError = ""
+	}
 	m.agent = a
+	m.updateContent()
+}
+
+// SetAgentWithStatus updates the currently inspected agent along with its installation state.
+func (m *Model) SetAgentWithStatus(a *registry.Agent, st registry.InstallStatus, hasStatus bool, installing bool) {
+	if m.agent == nil || a == nil || m.agent.ID != a.ID {
+		m.installError = ""
+	}
+	m.agent = a
+	m.status = st
+	m.hasStatus = hasStatus
+	m.installing = installing
+	m.updateContent()
+}
+
+// SetInstallError records or clears an installation error message for the inspected agent.
+func (m *Model) SetInstallError(errStr string) {
+	m.installError = errStr
 	m.updateContent()
 }
 
@@ -86,14 +111,41 @@ func (m *Model) updateContent() {
 	}
 
 	// Header banner
-	name := theme.AgentNameNormal.Copy().Foreground(theme.ColorPrimary).Render(a.Name)
+	name := theme.AgentNameNormal.Foreground(theme.ColorPrimary).Render(a.Name)
 	version := theme.AgentVersion.Render("v" + a.Version)
 	license := theme.BadgeLicense.Render(a.LicenseDisplay())
-	headerLine := fmt.Sprintf("%s  %s  %s\n", name, version, license)
-	sb.WriteString(headerLine)
+
+	var statusBadge string
+	switch {
+	case m.installing:
+		statusBadge = theme.BadgeInstalling.Render("⟳ INSTALLING...")
+	case m.hasStatus && m.status.Installed:
+		statusBadge = theme.BadgeInstalled.Render("✓ INSTALLED")
+	case m.hasStatus && m.status.Installable:
+		statusBadge = theme.BadgeNotInstalled.Render("○ NOT INSTALLED (Press [i] to install)")
+	case m.hasStatus && m.status.Method == registry.InstallMethodNPX:
+		statusBadge = theme.BadgeNPX.Render("NPX PACKAGE")
+	case m.hasStatus && m.status.Method == registry.InstallMethodUVX:
+		statusBadge = theme.BadgeOther.Render("UVX PACKAGE")
+	}
+
+	headerLine := fmt.Sprintf("%s  %s  %s", name, version, license)
+	if statusBadge != "" {
+		headerLine += "  " + statusBadge
+	}
+	sb.WriteString(headerLine + "\n")
 
 	idLine := lipgloss.NewStyle().Foreground(theme.ColorTextMuted).Render("ID: " + a.ID)
 	sb.WriteString(idLine + "\n\n")
+
+	if m.installError != "" {
+		errBanner := lipgloss.NewStyle().
+			Foreground(theme.ColorError).
+			Bold(true).
+			Width(contentWidth).
+			Render("⚠ Install Error: " + m.installError)
+		sb.WriteString(errBanner + "\n\n")
+	}
 
 	// Description
 	descStyle := lipgloss.NewStyle().
@@ -128,6 +180,17 @@ func (m *Model) updateContent() {
 		renderField("License URL", a.LicenseURL)
 	}
 
+	// Local CLI / Installation status section
+	if m.hasStatus {
+		if m.status.Installed {
+			renderField("CLI Status", "Installed ("+m.status.InstalledPath+")")
+		} else if m.status.Installable {
+			renderField("CLI Status", fmt.Sprintf("Not installed — press [i] to install binary for %s", registry.CurrentPlatformKey()))
+		} else if m.status.Message != "" {
+			renderField("CLI Status", m.status.Message)
+		}
+	}
+
 	sb.WriteString("\n" + divider + "\n\n")
 
 	// Distribution breakdown
@@ -151,16 +214,29 @@ func (m *Model) updateContent() {
 
 	platforms := a.GetBinaryPlatforms()
 	if len(platforms) > 0 {
+		currentPlat := registry.CurrentPlatformKey()
 		sb.WriteString(lipgloss.NewStyle().Bold(true).Foreground(theme.ColorSecondary).Render("Supported Binary Platforms:\n"))
 		for _, p := range platforms {
-			sb.WriteString(fmt.Sprintf("  • %s\n", p))
+			if p == currentPlat {
+				sb.WriteString(fmt.Sprintf("  • %s (current host)\n", p))
+			} else {
+				sb.WriteString(fmt.Sprintf("  • %s\n", p))
+			}
 		}
 		sb.WriteString("\n")
 	}
 
 	// Quick execution box
 	sb.WriteString(lipgloss.NewStyle().Bold(true).Foreground(theme.ColorTextMuted).Render("Execution Command:") + "\n")
-	cmdBox := theme.DetailCodeBox.Width(contentWidth).Render(a.RunCommandHint())
+	execHint := a.RunCommandHint()
+	if m.hasStatus && m.status.Installed && m.status.InstalledPath != "" {
+		if len(m.status.Args) > 0 {
+			execHint = fmt.Sprintf("%s %s", m.status.InstalledPath, strings.Join(m.status.Args, " "))
+		} else {
+			execHint = m.status.InstalledPath
+		}
+	}
+	cmdBox := theme.DetailCodeBox.Width(contentWidth).Render(execHint)
 	sb.WriteString(cmdBox + "\n")
 
 	m.viewport.SetContent(sb.String())

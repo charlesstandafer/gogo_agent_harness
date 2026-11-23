@@ -14,6 +14,8 @@ import (
 type Model struct {
 	allAgents   []registry.Agent
 	items       []registry.Agent
+	statuses    map[string]registry.InstallStatus
+	installing  map[string]bool
 	cursor      int
 	width       int
 	height      int
@@ -24,7 +26,9 @@ type Model struct {
 // New creates a new List model.
 func New() Model {
 	return Model{
-		isFocused: true,
+		isFocused:  true,
+		statuses:   make(map[string]registry.InstallStatus),
+		installing: make(map[string]bool),
 	}
 }
 
@@ -32,6 +36,60 @@ func New() Model {
 func (m *Model) SetAgents(agents []registry.Agent) {
 	m.allAgents = agents
 	m.applyFilter()
+}
+
+// SetStatuses updates the installation status map for all agents.
+func (m *Model) SetStatuses(statuses map[string]registry.InstallStatus) {
+	if statuses == nil {
+		m.statuses = make(map[string]registry.InstallStatus)
+		return
+	}
+	m.statuses = statuses
+}
+
+// SetAgentStatus updates the installation status for a single agent.
+func (m *Model) SetAgentStatus(agentID string, st registry.InstallStatus) {
+	if m.statuses == nil {
+		m.statuses = make(map[string]registry.InstallStatus)
+	}
+	m.statuses[agentID] = st
+}
+
+// Status returns the InstallStatus for a given agent ID.
+func (m Model) Status(agentID string) (registry.InstallStatus, bool) {
+	if m.statuses == nil {
+		return registry.InstallStatus{}, false
+	}
+	st, ok := m.statuses[agentID]
+	return st, ok
+}
+
+// SetInstalling marks whether an agent is currently being downloaded/installed.
+func (m *Model) SetInstalling(agentID string, inProgress bool) {
+	if m.installing == nil {
+		m.installing = make(map[string]bool)
+	}
+	if inProgress {
+		m.installing[agentID] = true
+	} else {
+		delete(m.installing, agentID)
+	}
+}
+
+// IsInstalling reports whether an agent installation is currently in progress.
+func (m Model) IsInstalling(agentID string) bool {
+	return m.installing != nil && m.installing[agentID]
+}
+
+// InstalledCount returns the total number of installed agents in the full catalog.
+func (m Model) InstalledCount() int {
+	count := 0
+	for _, a := range m.allAgents {
+		if st, ok := m.statuses[a.ID]; ok && st.Installed {
+			count++
+		}
+	}
+	return count
 }
 
 // SetFilter filters the agent list.
@@ -44,8 +102,14 @@ func (m *Model) applyFilter() {
 	if m.filterQuery == "" {
 		m.items = m.allAgents
 	} else {
+		q := strings.TrimSpace(strings.ToLower(m.filterQuery))
 		var filtered []registry.Agent
 		for _, a := range m.allAgents {
+			st := m.statuses[a.ID]
+			if q == "installed" && st.Installed {
+				filtered = append(filtered, a)
+				continue
+			}
 			if a.MatchesFilter(m.filterQuery) {
 				filtered = append(filtered, a)
 			}
@@ -174,9 +238,13 @@ func (m Model) View() string {
 	innerBoxWidth := max(18, m.width-2)
 	innerBoxHeight := max(3, m.height-2)
 
+	installedTotal := m.InstalledCount()
+
 	var title string
 	if m.filterQuery != "" {
 		title = titleStyle.Render(fmt.Sprintf(" Agents (%d/%d match '%s') ", len(m.items), len(m.allAgents), m.filterQuery))
+	} else if installedTotal > 0 {
+		title = titleStyle.Render(fmt.Sprintf(" Agents (%d total • %d installed) ", len(m.items), installedTotal))
 	} else {
 		title = titleStyle.Render(fmt.Sprintf(" Agents (%d total) ", len(m.items)))
 	}
@@ -224,18 +292,40 @@ func (m Model) renderRow(agent registry.Agent, isSelected bool, availableWidth i
 		nameStyle = theme.AgentNameSelected
 	}
 
-	// 1. Distribution badge
+	// 1. Distribution & Installation badge
 	var badgeStr string
 	distTypes := agent.DistributionTypes()
+	var distBadge string
 	if len(distTypes) > 0 {
 		switch distTypes[0] {
 		case "npx":
-			badgeStr = theme.BadgeNPX.Render("npx")
+			distBadge = theme.BadgeNPX.Render("npx")
 		case "binary":
-			badgeStr = theme.BadgeBinary.Render("bin")
+			distBadge = theme.BadgeBinary.Render("bin")
 		default:
-			badgeStr = theme.BadgeOther.Render(truncate(distTypes[0], 4))
+			distBadge = theme.BadgeOther.Render(truncate(distTypes[0], 4))
 		}
+	}
+
+	st, hasStatus := m.statuses[agent.ID]
+	isInst := m.IsInstalling(agent.ID)
+
+	if isInst {
+		instBadge := theme.BadgeInstalling.Render("…")
+		if distBadge != "" && availableWidth >= 38 {
+			badgeStr = instBadge + " " + distBadge
+		} else {
+			badgeStr = instBadge
+		}
+	} else if hasStatus && st.Installed {
+		instBadge := theme.BadgeInstalled.Render("✓")
+		if distBadge != "" {
+			badgeStr = instBadge + " " + distBadge
+		} else {
+			badgeStr = instBadge
+		}
+	} else {
+		badgeStr = distBadge
 	}
 	badgeWidth := lipgloss.Width(badgeStr)
 

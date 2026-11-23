@@ -17,9 +17,22 @@ import (
 	"github.com/charlesstandafer/gogo_agent_harness/apps/tui/internal/ui/theme"
 )
 
+// AppOption configures an App instance.
+type AppOption func(*App)
+
+// WithInstaller overrides the default SDK Installer used by the TUI.
+func WithInstaller(installer *registry.Installer) AppOption {
+	return func(a *App) {
+		if installer != nil {
+			a.installer = installer
+		}
+	}
+}
+
 // App is the root Bubble Tea model.
 type App struct {
 	client      *registry.Client
+	installer   *registry.Installer
 	header      header.Model
 	filter      filter.Model
 	list        list.Model
@@ -35,7 +48,7 @@ type App struct {
 }
 
 // NewApp initializes the root application model.
-func NewApp(client *registry.Client) App {
+func NewApp(client *registry.Client, opts ...AppOption) App {
 	if client == nil {
 		client = registry.NewClient()
 	}
@@ -44,8 +57,9 @@ func NewApp(client *registry.Client) App {
 	sp.Spinner = spinner.Dot
 	sp.Style = lipgloss.NewStyle().Foreground(theme.ColorAccent)
 
-	return App{
+	app := App{
 		client:      client,
+		installer:   registry.NewInstaller(registry.WithRegistryClient(client)),
 		header:      header.New(),
 		filter:      filter.New(),
 		list:        list.New(),
@@ -55,6 +69,10 @@ func NewApp(client *registry.Client) App {
 		activePanel: PanelList,
 		loading:     true,
 	}
+	for _, opt := range opts {
+		opt(&app)
+	}
+	return app
 }
 
 // isCompact determines if the terminal is too small for side-by-side mode.
@@ -62,18 +80,57 @@ func (a App) isCompact() bool {
 	return a.width < 90 || a.height < 20
 }
 
-// fetchRegistryCmd fetches the ACP registry asynchronously from the endpoint.
+// fetchRegistryCmd fetches the ACP registry asynchronously from the endpoint
+// and checks local CLI installation status via the SDK Installer.
 func (a App) fetchRegistryCmd() tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 
 		reg, err := a.client.Fetch(ctx)
+		var statuses map[string]registry.InstallStatus
+		if err == nil && reg != nil && a.installer != nil {
+			statuses = a.installer.CheckAll(reg.Agents)
+		}
 		return RegistryFetchedMsg{
 			Registry: reg,
+			Statuses: statuses,
 			Err:      err,
 		}
 	}
+}
+
+// installAgentCmd runs an asynchronous binary installation via the SDK Installer.
+func (a App) installAgentCmd(agent registry.Agent) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+
+		res, err := a.installer.Install(ctx, agent)
+		var st registry.InstallStatus
+		if res != nil {
+			st = res.Status
+		} else if a.installer != nil {
+			st = a.installer.CheckAgent(agent)
+		}
+		return AgentInstalledMsg{
+			AgentID: agent.ID,
+			Result:  res,
+			Status:  st,
+			Err:     err,
+		}
+	}
+}
+
+func (a *App) syncDetailSelection() {
+	sel := a.list.Selected()
+	if sel == nil {
+		a.detail.SetAgent(nil)
+		return
+	}
+	st, ok := a.list.Status(sel.ID)
+	installing := a.list.IsInstalling(sel.ID)
+	a.detail.SetAgentWithStatus(sel, st, ok, installing)
 }
 
 // Init begins spinner animation and kicks off the initial registry fetch.
@@ -102,10 +159,33 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.header.SetStatus(0, false, true)
 		} else if msg.Registry != nil {
 			a.fetchErr = nil
-			a.header.SetStatus(len(msg.Registry.Agents), true, false)
+			statuses := msg.Statuses
+			if statuses == nil && a.installer != nil {
+				statuses = a.installer.CheckAll(msg.Registry.Agents)
+			}
+			a.list.SetStatuses(statuses)
 			a.list.SetAgents(msg.Registry.Agents)
-			a.detail.SetAgent(a.list.Selected())
+			a.header.SetStatus(len(msg.Registry.Agents), true, false)
+			a.header.SetInstalledCount(a.list.InstalledCount())
+			a.syncDetailSelection()
 		}
+
+	case AgentInstalledMsg:
+		a.list.SetInstalling(msg.AgentID, false)
+		if msg.Err != nil {
+			a.footer.SetNotification(fmt.Sprintf("✗ Install failed (%s): %v", msg.AgentID, msg.Err), true)
+			if sel := a.list.Selected(); sel != nil && sel.ID == msg.AgentID {
+				a.detail.SetInstallError(msg.Err.Error())
+			}
+		} else {
+			a.list.SetAgentStatus(msg.AgentID, msg.Status)
+			a.header.SetInstalledCount(a.list.InstalledCount())
+			a.footer.SetNotification(fmt.Sprintf("✓ Installed %s to %s", msg.AgentID, msg.Status.InstalledPath), false)
+			if sel := a.list.Selected(); sel != nil && sel.ID == msg.AgentID {
+				a.detail.SetInstallError("")
+			}
+		}
+		a.syncDetailSelection()
 
 	case spinner.TickMsg:
 		if a.loading {
@@ -123,13 +203,13 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case "esc":
 				a.filter.Reset()
 				a.list.SetFilter("")
-				a.detail.SetAgent(a.list.Selected())
+				a.syncDetailSelection()
 			default:
 				var cmd tea.Cmd
 				a.filter, cmd = a.filter.Update(msg)
 				cmds = append(cmds, cmd)
 				a.list.SetFilter(a.filter.Value())
-				a.detail.SetAgent(a.list.Selected())
+				a.syncDetailSelection()
 			}
 			return a, tea.Batch(cmds...)
 		}
@@ -144,13 +224,40 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.recalculateLayout()
 			return a, cmd
 
+		case "i":
+			sel := a.list.Selected()
+			if sel == nil || a.installer == nil {
+				return a, nil
+			}
+			if a.list.IsInstalling(sel.ID) {
+				return a, nil
+			}
+			st, ok := a.list.Status(sel.ID)
+			if ok && !st.Installable {
+				if st.Installed {
+					a.footer.SetNotification(fmt.Sprintf("✓ %s is already installed at %s", sel.Name, st.InstalledPath), false)
+				} else if st.Method == registry.InstallMethodNPX {
+					a.footer.SetNotification(fmt.Sprintf("ℹ %s runs via npx (%s)", sel.Name, sel.RunCommandHint()), false)
+				} else if st.Method == registry.InstallMethodUVX {
+					a.footer.SetNotification(fmt.Sprintf("ℹ %s runs via uvx (%s)", sel.Name, sel.RunCommandHint()), false)
+				} else {
+					a.footer.SetNotification(fmt.Sprintf("✗ %s has no binary archive for %s", sel.Name, a.installer.Platform()), true)
+				}
+				return a, nil
+			}
+			a.list.SetInstalling(sel.ID, true)
+			a.detail.SetInstallError("")
+			a.footer.SetNotification(fmt.Sprintf("⟳ Installing %s...", sel.Name), false)
+			a.syncDetailSelection()
+			return a, a.installAgentCmd(*sel)
+
 		case "enter":
 			// If in List panel, Enter inspects the selected agent
 			if a.activePanel == PanelList {
 				a.activePanel = PanelDetail
 				a.list.SetFocused(false)
 				a.detail.SetFocused(true)
-				a.detail.SetAgent(a.list.Selected())
+				a.syncDetailSelection()
 				a.footer.SetState(false, true, a.isCompact())
 				return a, nil
 			}
@@ -181,6 +288,7 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "r":
 			a.loading = true
 			a.fetchErr = nil
+			a.footer.SetNotification("", false)
 			cmds = append(cmds, a.spinner.Tick, a.fetchRegistryCmd())
 		}
 	}
@@ -190,7 +298,7 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		var cmd tea.Cmd
 		a.list, cmd = a.list.Update(msg)
 		cmds = append(cmds, cmd)
-		a.detail.SetAgent(a.list.Selected())
+		a.syncDetailSelection()
 	} else {
 		var cmd tea.Cmd
 		a.detail, cmd = a.detail.Update(msg)

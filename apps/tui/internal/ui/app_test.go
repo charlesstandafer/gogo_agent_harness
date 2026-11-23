@@ -59,19 +59,85 @@ func TestApp_WindowSizeAndRender(t *testing.T) {
 		t.Fatal("expected non-empty rendered view")
 	}
 
-	// Supply loaded registry
+	// Supply loaded registry with installation statuses
 	reg := sampleRegistry()
 	model, _ = model.Update(ui.RegistryFetchedMsg{
 		Registry: reg,
-		Err:      nil,
+		Statuses: map[string]registry.InstallStatus{
+			"agent-alpha": {
+				AgentID:       "agent-alpha",
+				Installed:     true,
+				InstalledPath: "/usr/local/bin/alpha",
+				Method:        registry.InstallMethodBinary,
+			},
+			"agent-beta": {
+				AgentID:     "agent-beta",
+				Installed:   false,
+				Installable: true,
+				Method:      registry.InstallMethodBinary,
+			},
+		},
+		Err: nil,
 	})
 
 	rendered = model.View()
 	if !containsString(rendered, "Alpha Coder") {
 		t.Errorf("expected view to contain 'Alpha Coder', got:\n%s", rendered)
 	}
-	if !containsString(rendered, "2 Agents") {
-		t.Errorf("expected header to contain '2 Agents', got:\n%s", rendered)
+	if !containsString(rendered, "2 Agents (1 Installed)") {
+		t.Errorf("expected header to contain '2 Agents (1 Installed)', got:\n%s", rendered)
+	}
+	if !containsString(rendered, "INSTALLED") {
+		t.Errorf("expected inspector to display 'INSTALLED' badge, got:\n%s", rendered)
+	}
+}
+
+func TestApp_InstallFlow(t *testing.T) {
+	app := ui.NewApp(nil)
+	model, _ := app.Update(tea.WindowSizeMsg{Width: 120, Height: 35})
+
+	reg := sampleRegistry()
+	model, _ = model.Update(ui.RegistryFetchedMsg{
+		Registry: reg,
+		Statuses: map[string]registry.InstallStatus{
+			"agent-alpha": {
+				AgentID:     "agent-alpha",
+				Installed:   false,
+				Installable: true,
+				Method:      registry.InstallMethodBinary,
+			},
+		},
+	})
+
+	// Press 'i' to trigger install on selected agent-alpha
+	model, cmd := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'i'}})
+	if cmd == nil {
+		t.Fatal("expected non-nil install tea.Cmd after pressing 'i'")
+	}
+
+	view := model.View()
+	if !containsString(view, "INSTALLING") {
+		t.Errorf("expected view to show INSTALLING state, got:\n%s", view)
+	}
+
+	// Simulate install completion message
+	model, _ = model.Update(ui.AgentInstalledMsg{
+		AgentID: "agent-alpha",
+		Status: registry.InstallStatus{
+			AgentID:       "agent-alpha",
+			Installed:     true,
+			InstalledPath: "/home/user/.local/bin/alpha",
+			Method:        registry.InstallMethodBinary,
+		},
+		Err: nil,
+	})
+
+	view = model.View()
+	if !containsString(view, "1 Installed") {
+		t.Errorf("expected header to reflect 1 Installed after completion, got:\n%s", view)
+	}
+	if !containsString(view, "/home/user/.local/bin/alpha") {
+		t.Errorf("expected view to show installed path '/home/user/.local/bin/alpha', got:\n%s", view)
 	}
 }
 

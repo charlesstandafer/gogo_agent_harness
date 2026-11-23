@@ -10,11 +10,12 @@ import (
 
 // Model represents the header component.
 type Model struct {
-	Width    int
-	Count    int
-	IsLoaded bool
-	HasError bool
-	Compact  bool
+	Width          int
+	Count          int
+	InstalledCount int
+	IsLoaded       bool
+	HasError       bool
+	Compact        bool
 }
 
 // New creates a new Header model.
@@ -37,6 +38,11 @@ func (m *Model) SetStatus(count int, isLoaded bool, hasError bool) {
 	m.Count = count
 	m.IsLoaded = isLoaded
 	m.HasError = hasError
+}
+
+// SetInstalledCount updates the count of locally installed agents.
+func (m *Model) SetInstalledCount(installed int) {
+	m.InstalledCount = installed
 }
 
 // View renders the responsive header bar.
@@ -64,7 +70,13 @@ func (m Model) View() string {
 			Padding(0, 1).
 			Render("● ERROR")
 	} else if m.IsLoaded {
-		countStr := theme.CountBadge.Render(fmt.Sprintf("%d Agents", m.Count))
+		var countLabel string
+		if m.InstalledCount > 0 && m.Width >= 70 {
+			countLabel = fmt.Sprintf("%d Agents (%d Installed)", m.Count, m.InstalledCount)
+		} else {
+			countLabel = fmt.Sprintf("%d Agents", m.Count)
+		}
+		countStr := theme.CountBadge.Render(countLabel)
 		if m.Width < 65 {
 			right = countStr
 		} else if m.Width < 90 {

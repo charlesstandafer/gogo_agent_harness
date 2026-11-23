@@ -41,9 +41,10 @@ apps/tui/
 | `End` / `G` | Jump to bottom |
 | `PgUp` / `PgDn` | Scroll page up / down |
 | `Tab` | Switch focus between **Agent List** and **Inspector** |
-| `/` | Open search / filter bar |
+| `i` | Install selected agent binary (to `~/.local/bin`) |
+| `/` | Open search / filter bar (type `installed` to filter installed CLIs) |
 | `Esc` | Clear filter / return to list |
-| `r` | Refresh registry from endpoint |
+| `r` | Refresh registry & re-probe installed CLIs |
 | `q` / `Ctrl+C` | Quit |
 
 ---

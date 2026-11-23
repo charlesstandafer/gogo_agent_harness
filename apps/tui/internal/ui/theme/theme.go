@@ -115,6 +115,23 @@ var (
 			Background(ColorBgCard).
 			Padding(0, 1)
 
+	BadgeInstalled = lipgloss.NewStyle().
+			Foreground(ColorTextDark).
+			Background(ColorSuccess).
+			Bold(true).
+			Padding(0, 1)
+
+	BadgeInstalling = lipgloss.NewStyle().
+			Foreground(ColorTextDark).
+			Background(ColorWarning).
+			Bold(true).
+			Padding(0, 1)
+
+	BadgeNotInstalled = lipgloss.NewStyle().
+				Foreground(ColorTextMuted).
+				Background(ColorBgCard).
+				Padding(0, 1)
+
 	// Search bar
 	SearchPrompt = lipgloss.NewStyle().
 			Bold(true).
