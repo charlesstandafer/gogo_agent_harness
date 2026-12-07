@@ -1,0 +1,126 @@
+{
+  "timestamp": "2026-12-07T19:13:38Z",
+  "agentInfo": {
+    "name": "noharness",
+    "version": "0.1.0"
+  },
+  "protocolVersion": 2,
+  "sessionId": "sess_1796670818_2e10407f8d50c4ed",
+  "models": {
+    "currentModelId": "gpt-6-astra",
+    "availableModels": [
+      {
+        "id": "gpt-6-astra",
+        "modelId": "gpt-6-astra",
+        "name": "gpt-6-astra"
+      }
+    ]
+  },
+  "configOptions": [
+    {
+      "type": "select",
+      "id": "model",
+      "name": "Model",
+      "category": "model",
+      "currentValue": "gpt-6-astra",
+      "options": [
+        {
+          "name": "gpt-6-astra",
+          "value": "gpt-6-astra"
+        }
+      ]
+    },
+    {
+      "type": "select",
+      "id": "thought_level",
+      "name": "Reasoning Effort",
+      "category": "thought_level",
+      "currentValue": "low",
+      "options": [
+        {
+          "name": "Low",
+          "value": "low"
+        },
+        {
+          "name": "Medium",
+          "value": "medium"
+        },
+        {
+          "name": "High",
+          "value": "high"
+        }
+      ]
+    }
+  ],
+  "configTransitions": [
+    {
+      "timestamp": "2026-12-07T19:13:38.010128641Z",
+      "configId": "model",
+      "previousValue": "gpt-6-astra",
+      "requestedValue": "gpt-6-astra",
+      "applied": true
+    },
+    {
+      "timestamp": "2026-12-07T19:13:38.010533087Z",
+      "configId": "thought_level",
+      "previousValue": "high",
+      "requestedValue": "low",
+      "applied": true
+    }
+  ],
+  "selectedModel": "gpt-6-astra",
+  "selectedEffort": "low",
+  "promptText": "run demo",
+  "responseText": "Completed demo check via no-harness bash tool.",
+  "thoughtText": "Inspecting environment via bash.",
+  "toolExecutions": [
+    {
+      "toolCallId": "tc_demo_1",
+      "name": "bash",
+      "title": "Print OS name and working directory",
+      "kind": "execute",
+      "status": "completed",
+      "rawInput": {
+        "command": "uname -s \u0026\u0026 pwd",
+        "description": "Print OS name and working directory"
+      },
+      "rawOutput": {
+        "durationMs": 4,
+        "exitCode": 0,
+        "ok": true,
+        "timedOut": false
+      },
+      "chunks": [
+        {
+          "timestamp": "2026-12-07T19:13:38.060475412Z",
+          "text": "Linux\n"
+        },
+        {
+          "timestamp": "2026-12-07T19:13:38.060484532Z",
+          "text": "/home/jarl-charles/PycharmProjects/gogo_agent_harness/apps/noharness\n"
+        }
+      ],
+      "finalOutput": "Linux\n/home/jarl-charles/PycharmProjects/gogo_agent_harness/apps/noharness\n[exit_code=0]",
+      "startedAt": "2026-12-07T19:13:38.056455586Z",
+      "completedAt": "2026-12-07T19:13:38.060651975Z",
+      "durationMs": 4
+    }
+  ],
+  "stopReason": "end_turn",
+  "usage": {
+    "totalTokens": 580,
+    "inputTokens": 530,
+    "outputTokens": 50
+  },
+  "updateCounts": {
+    "agent_message_chunk": 1,
+    "agent_thought_chunk": 1,
+    "state_update": 1,
+    "tool_call_content_chunk": 2,
+    "tool_call_update": 2
+  },
+  "durationMs": 54,
+  "reportLogPath": "logs/self-e2e/acp_gpt-6-astra_20261207-191338_report.json",
+  "eventsLogPath": "logs/self-e2e/acp_gpt-6-astra_20261207-191338_events.jsonl",
+  "wireLogPath": "logs/self-e2e/acp_gpt-6-astra_20261207-191338_wire.jsonl"
+}

@@ -1,0 +1,33 @@
+{"timestamp":"2026-12-07T19:18:46.766889928Z","kind":"initialize","data":{"agentName":"Copilot","agentVersion":"1.0.121","protocolVersion":1}}
+{"timestamp":"2026-12-07T19:18:46.767097311Z","kind":"authenticate","data":{"methodId":"copilot-login"}}
+{"timestamp":"2026-12-07T19:18:47.501464446Z","kind":"available_commands_update"}
+{"timestamp":"2026-12-07T19:18:47.868174562Z","kind":"session_new","data":{"cwd":"/home/jarl-charles/PycharmProjects/gogo_agent_harness/apps/noharness","mcpServerCount":1,"modelCount":18,"sessionId":"35735de2-8acc-4af3-b144-347fc1178b32"}}
+{"timestamp":"2026-12-07T19:18:47.872632393Z","kind":"config_option_update","data":{"count":4}}
+{"timestamp":"2026-12-07T19:18:47.873440674Z","kind":"available_commands_update"}
+{"timestamp":"2026-12-07T19:18:47.882779281Z","kind":"config_option_update","data":{"count":5}}
+{"timestamp":"2026-12-07T19:18:47.891557071Z","kind":"config_set","data":{"applied":true,"configId":"model","error":"","previous":"claude-sonnet-5.5","requested":"gpt-6-luna"}}
+{"timestamp":"2026-12-07T19:18:47.901879392Z","kind":"config_option_update","data":{"count":5}}
+{"timestamp":"2026-12-07T19:18:47.911701996Z","kind":"config_option_update","data":{"count":5}}
+{"timestamp":"2026-12-07T19:18:47.91636695Z","kind":"config_set","data":{"applied":true,"configId":"reasoning_effort","error":"","previous":"medium","requested":"low"}}
+{"timestamp":"2026-12-07T19:18:47.91636865Z","kind":"prompt_sent","data":{"prompt":"Use the 'everything' MCP server's echo tool with message 'acp-mcp-live-ok' and reply in one sentence with its exact output."}}
+{"timestamp":"2026-12-07T19:18:48.14194306Z","kind":"session_info_update"}
+{"timestamp":"2026-12-07T19:18:57.263985844Z","kind":"usage_update","data":{"cost":null,"size":272000,"used":17596}}
+{"timestamp":"2026-12-07T19:19:00.205786277Z","kind":"tool_start","data":{"durationMs":0,"name":"","output":"","rawInput":{"message":"acp-mcp-live-ok"},"rawOutput":null,"status":"pending","title":"everything-echo","toolCallId":"call_bf84ca131904482f821252e1ce17c65d"}}
+{"timestamp":"2026-12-07T19:19:00.2074359Z","kind":"permission_request","data":{"selected":"allow_once","toolCallId":"call_bf84ca131904482f821252e1ce17c65d"}}
+{"timestamp":"2026-12-07T19:19:00.215381498Z","kind":"tool_end","data":{"durationMs":9,"name":"","output":"Echo: acp-mcp-live-ok","rawInput":{"message":"acp-mcp-live-ok"},"rawOutput":{"content":"Echo: acp-mcp-live-ok","contents":[{"text":"Echo: acp-mcp-live-ok","type":"text"}],"detailedContent":"Echo: acp-mcp-live-ok"},"status":"completed","title":"everything-echo","toolCallId":"call_bf84ca131904482f821252e1ce17c65d"}}
+{"timestamp":"2026-12-07T19:19:00.232772965Z","kind":"usage_update","data":{"cost":null,"size":272000,"used":17996}}
+{"timestamp":"2026-12-07T19:19:01.02798858Z","kind":"message_chunk","data":{"text":"The"}}
+{"timestamp":"2026-12-07T19:19:01.043310549Z","kind":"message_chunk","data":{"text":" exact"}}
+{"timestamp":"2026-12-07T19:19:01.072904303Z","kind":"message_chunk","data":{"text":" output"}}
+{"timestamp":"2026-12-07T19:19:01.072922523Z","kind":"message_chunk","data":{"text":" was"}}
+{"timestamp":"2026-12-07T19:19:01.073104225Z","kind":"message_chunk","data":{"text":" `"}}
+{"timestamp":"2026-12-07T19:19:01.073119316Z","kind":"message_chunk","data":{"text":"Echo"}}
+{"timestamp":"2026-12-07T19:19:01.111015282Z","kind":"message_chunk","data":{"text":":"}}
+{"timestamp":"2026-12-07T19:19:01.111048453Z","kind":"message_chunk","data":{"text":" ac"}}
+{"timestamp":"2026-12-07T19:19:01.111136354Z","kind":"message_chunk","data":{"text":"p"}}
+{"timestamp":"2026-12-07T19:19:01.111172235Z","kind":"message_chunk","data":{"text":"-m"}}
+{"timestamp":"2026-12-07T19:19:01.145264889Z","kind":"message_chunk","data":{"text":"cp"}}
+{"timestamp":"2026-12-07T19:19:01.145289319Z","kind":"message_chunk","data":{"text":"-live"}}
+{"timestamp":"2026-12-07T19:19:01.14535951Z","kind":"message_chunk","data":{"text":"-ok"}}
+{"timestamp":"2026-12-07T19:19:01.145372271Z","kind":"message_chunk","data":{"text":"`."}}
+{"timestamp":"2026-12-07T19:19:01.354240329Z","kind":"prompt_done","data":{"stopReason":"end_turn","usage":{"totalTokens":36306,"inputTokens":36231,"outputTokens":75,"thoughtTokens":32,"cachedReadTokens":17905,"cachedWriteTokens":17709}}}

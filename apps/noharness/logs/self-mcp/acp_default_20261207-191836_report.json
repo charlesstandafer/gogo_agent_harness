@@ -1,0 +1,108 @@
+{
+  "timestamp": "2026-12-07T19:18:36Z",
+  "agentInfo": {
+    "name": "noharness",
+    "version": "0.1.0"
+  },
+  "protocolVersion": 2,
+  "sessionId": "sess_1796671116_68bc18b24a124ce3",
+  "models": {
+    "currentModelId": "gpt-6-astra",
+    "availableModels": [
+      {
+        "id": "gpt-6-astra",
+        "modelId": "gpt-6-astra",
+        "name": "gpt-6-astra"
+      }
+    ]
+  },
+  "configOptions": [
+    {
+      "type": "select",
+      "id": "model",
+      "name": "Model",
+      "category": "model",
+      "currentValue": "gpt-6-astra",
+      "options": [
+        {
+          "name": "gpt-6-astra",
+          "value": "gpt-6-astra"
+        }
+      ]
+    },
+    {
+      "type": "select",
+      "id": "thought_level",
+      "name": "Reasoning Effort",
+      "category": "thought_level",
+      "currentValue": "high",
+      "options": [
+        {
+          "name": "Low",
+          "value": "low"
+        },
+        {
+          "name": "Medium",
+          "value": "medium"
+        },
+        {
+          "name": "High",
+          "value": "high"
+        }
+      ]
+    }
+  ],
+  "promptText": "test mcp everything through noharness",
+  "responseText": "MCP everything server responded via noharness bash proxy.",
+  "thoughtText": "Calling MCP server via bash and $GOGO_MCP_SOCK.",
+  "toolExecutions": [
+    {
+      "toolCallId": "tc_mcp_1",
+      "name": "bash",
+      "title": "List MCP servers and call everything echo tool via noharness mcp",
+      "kind": "execute",
+      "status": "completed",
+      "rawInput": {
+        "command": "\"/home/jarl-charles/PycharmProjects/gogo_agent_harness/apps/noharness/bin/noharness\" mcp list \u0026\u0026 \"/home/jarl-charles/PycharmProjects/gogo_agent_harness/apps/noharness/bin/noharness\" mcp call everything tools/call '{\"name\":\"echo\",\"arguments\":{\"message\":\"hello-from-noharness-mcp\"}}'",
+        "description": "List MCP servers and call everything echo tool via noharness mcp"
+      },
+      "rawOutput": {
+        "durationMs": 777,
+        "exitCode": 0,
+        "ok": true,
+        "timedOut": false
+      },
+      "chunks": [
+        {
+          "timestamp": "2026-12-07T19:18:36.164887473Z",
+          "text": "{\n  \"servers\": [\n    \"everything\"\n  ]\n}\n"
+        },
+        {
+          "timestamp": "2026-12-07T19:18:36.937157617Z",
+          "text": "{\n  \"result\": {\n    \"content\": [\n      {\n        \"text\": \"Echo: hello-from-noharness-mcp\",\n        \"type\": \"text\"\n      }\n    ]\n  }\n}\n"
+        }
+      ],
+      "finalOutput": "{\n  \"servers\": [\n    \"everything\"\n  ]\n}\n{\n  \"result\": {\n    \"content\": [\n      {\n        \"text\": \"Echo: hello-from-noharness-mcp\",\n        \"type\": \"text\"\n      }\n    ]\n  }\n}\n[exit_code=0]",
+      "startedAt": "2026-12-07T19:18:36.159807274Z",
+      "completedAt": "2026-12-07T19:18:36.937802006Z",
+      "durationMs": 777
+    }
+  ],
+  "stopReason": "end_turn",
+  "usage": {
+    "totalTokens": 642,
+    "inputTokens": 580,
+    "outputTokens": 62
+  },
+  "updateCounts": {
+    "agent_message_chunk": 1,
+    "agent_thought_chunk": 1,
+    "state_update": 2,
+    "tool_call_content_chunk": 2,
+    "tool_call_update": 2
+  },
+  "durationMs": 783,
+  "reportLogPath": "logs/self-mcp/acp_default_20261207-191836_report.json",
+  "eventsLogPath": "logs/self-mcp/acp_default_20261207-191836_events.jsonl",
+  "wireLogPath": "logs/self-mcp/acp_default_20261207-191836_wire.jsonl"
+}

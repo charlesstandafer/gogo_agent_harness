@@ -1,0 +1,71 @@
+{
+  "timestamp": "2026-12-07T19:08:18Z",
+  "agentInfo": {
+    "name": "noharness",
+    "version": "0.1.0"
+  },
+  "protocolVersion": 2,
+  "sessionId": "sess_1796670498_fe5f14e5e797758d",
+  "models": {
+    "currentModelId": "gpt-6-astra",
+    "availableModels": [
+      {
+        "id": "gpt-6-astra",
+        "modelId": "gpt-6-astra",
+        "name": "gpt-6-astra"
+      }
+    ]
+  },
+  "configOptions": [
+    {
+      "type": "select",
+      "id": "model",
+      "name": "Model",
+      "category": "model",
+      "currentValue": "gpt-6-astra",
+      "options": [
+        {
+          "name": "gpt-6-astra",
+          "value": "gpt-6-astra"
+        }
+      ]
+    },
+    {
+      "type": "select",
+      "id": "thought_level",
+      "name": "Reasoning Effort",
+      "category": "thought_level",
+      "currentValue": "high",
+      "options": [
+        {
+          "name": "Low",
+          "value": "low"
+        },
+        {
+          "name": "Medium",
+          "value": "medium"
+        },
+        {
+          "name": "High",
+          "value": "high"
+        }
+      ]
+    }
+  ],
+  "responseText": "Completed demo check via no-harness bash tool.",
+  "thoughtText": "Inspecting environment via bash.",
+  "stopReason": "end_turn",
+  "usage": {
+    "totalTokens": 580,
+    "inputTokens": 530,
+    "outputTokens": 50
+  },
+  "updateCounts": {
+    "agent_message_chunk": 1,
+    "agent_thought_chunk": 1,
+    "state_update": 2,
+    "tool_call_content_chunk": 2,
+    "tool_call_update": 2
+  },
+  "durationMs": 10
+}

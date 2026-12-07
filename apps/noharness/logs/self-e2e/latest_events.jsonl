@@ -1,0 +1,13 @@
+{"timestamp":"2026-12-07T19:13:38.009084157Z","kind":"initialize","data":{"agentName":"noharness","agentVersion":"0.1.0","protocolVersion":2}}
+{"timestamp":"2026-12-07T19:13:38.010127621Z","kind":"session_new","data":{"cwd":"/home/jarl-charles/PycharmProjects/gogo_agent_harness/apps/noharness","modelCount":1,"sessionId":"sess_1796670818_2e10407f8d50c4ed"}}
+{"timestamp":"2026-12-07T19:13:38.010532307Z","kind":"config_set","data":{"applied":true,"configId":"model","error":"","previous":"gpt-6-astra","requested":"gpt-6-astra"}}
+{"timestamp":"2026-12-07T19:13:38.055441741Z","kind":"config_set","data":{"applied":true,"configId":"thought_level","error":"","previous":"high","requested":"low"}}
+{"timestamp":"2026-12-07T19:13:38.055443161Z","kind":"prompt_sent","data":{"prompt":"run demo"}}
+{"timestamp":"2026-12-07T19:13:38.055798556Z","kind":"state_update","data":{"state":"running"}}
+{"timestamp":"2026-12-07T19:13:38.056165781Z","kind":"thought_chunk","data":{"text":"Inspecting environment via bash."}}
+{"timestamp":"2026-12-07T19:13:38.056455586Z","kind":"tool_start","data":{"durationMs":0,"name":"bash","output":"","rawInput":{"command":"uname -s \u0026\u0026 pwd","description":"Print OS name and working directory"},"rawOutput":null,"status":"in_progress","title":"Print OS name and working directory","toolCallId":"tc_demo_1"}}
+{"timestamp":"2026-12-07T19:13:38.060475412Z","kind":"tool_chunk","data":{"text":"Linux\n","toolCallId":"tc_demo_1"}}
+{"timestamp":"2026-12-07T19:13:38.060484532Z","kind":"tool_chunk","data":{"text":"/home/jarl-charles/PycharmProjects/gogo_agent_harness/apps/noharness\n","toolCallId":"tc_demo_1"}}
+{"timestamp":"2026-12-07T19:13:38.060651975Z","kind":"tool_end","data":{"durationMs":4,"name":"bash","output":"Linux\n/home/jarl-charles/PycharmProjects/gogo_agent_harness/apps/noharness\n[exit_code=0]","rawInput":{"command":"uname -s \u0026\u0026 pwd","description":"Print OS name and working directory"},"rawOutput":{"durationMs":4,"exitCode":0,"ok":true,"timedOut":false},"status":"completed","title":"Print OS name and working directory","toolCallId":"tc_demo_1"}}
+{"timestamp":"2026-12-07T19:13:38.060936929Z","kind":"message_chunk","data":{"text":"Completed demo check via no-harness bash tool."}}
+{"timestamp":"2026-12-07T19:13:38.061366215Z","kind":"prompt_done","data":{"stopReason":"end_turn","usage":{"totalTokens":580,"inputTokens":530,"outputTokens":50}}}

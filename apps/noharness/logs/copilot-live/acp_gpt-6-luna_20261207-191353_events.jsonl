@@ -1,0 +1,25 @@
+{"timestamp":"2026-12-07T19:13:49.338887328Z","kind":"initialize","data":{"agentName":"Copilot","agentVersion":"1.0.121","protocolVersion":1}}
+{"timestamp":"2026-12-07T19:13:49.339152781Z","kind":"authenticate","data":{"methodId":"copilot-login"}}
+{"timestamp":"2026-12-07T19:13:49.890482503Z","kind":"available_commands_update"}
+{"timestamp":"2026-12-07T19:13:50.256572803Z","kind":"session_new","data":{"cwd":"/home/jarl-charles/PycharmProjects/gogo_agent_harness/apps/noharness","modelCount":18,"sessionId":"3df0ded1-940e-4abe-9234-0c99d4ea6a87"}}
+{"timestamp":"2026-12-07T19:13:50.261503343Z","kind":"config_option_update","data":{"count":4}}
+{"timestamp":"2026-12-07T19:13:50.262627928Z","kind":"available_commands_update"}
+{"timestamp":"2026-12-07T19:13:50.270327137Z","kind":"config_option_update","data":{"count":5}}
+{"timestamp":"2026-12-07T19:13:50.27833157Z","kind":"config_set","data":{"applied":true,"configId":"model","error":"","previous":"claude-sonnet-5.5","requested":"gpt-6-luna"}}
+{"timestamp":"2026-12-07T19:13:50.288460202Z","kind":"config_option_update","data":{"count":5}}
+{"timestamp":"2026-12-07T19:13:50.292691872Z","kind":"config_option_update","data":{"count":5}}
+{"timestamp":"2026-12-07T19:13:50.299780932Z","kind":"config_set","data":{"applied":true,"configId":"reasoning_effort","error":"","previous":"medium","requested":"low"}}
+{"timestamp":"2026-12-07T19:13:50.299781962Z","kind":"prompt_sent","data":{"prompt":"Run 'uname -s' in bash and reply with one sentence containing the OS name."}}
+{"timestamp":"2026-12-07T19:13:50.302000733Z","kind":"session_info_update"}
+{"timestamp":"2026-12-07T19:13:51.167620073Z","kind":"usage_update","data":{"cost":null,"size":272000,"used":17588}}
+{"timestamp":"2026-12-07T19:13:52.530668129Z","kind":"tool_start","data":{"durationMs":0,"name":"","output":"","rawInput":{"command":"uname -s","description":"Print operating system name"},"rawOutput":null,"status":"pending","title":"uname -s","toolCallId":"call_41644845b1ca42e0882a060d3cffcb24"}}
+{"timestamp":"2026-12-07T19:13:52.555488709Z","kind":"tool_update","data":{"durationMs":0,"name":"","output":"Linux\n","rawInput":{"command":"uname -s","description":"Print operating system name"},"rawOutput":null,"status":"pending","title":"uname -s","toolCallId":"call_41644845b1ca42e0882a060d3cffcb24"}}
+{"timestamp":"2026-12-07T19:13:52.555512349Z","kind":"tool_end","data":{"durationMs":24,"name":"","output":"Linux\n\u003cshellId: 0 completed with exit code 0\u003e","rawInput":{"command":"uname -s","description":"Print operating system name"},"rawOutput":{"content":"Linux\n\u003cshellId: 0 completed with exit code 0\u003e","contents":[{"cwd":"/home/jarl-charles/PycharmProjects/gogo_agent_harness/apps/noharness","exitCode":0,"outputPreview":"Linux\n","shellId":"0","type":"shell_exit"}],"detailedContent":"Linux\n\u003cshellId: 0 completed with exit code 0\u003e","structuredContent":{"shellId":"0"}},"status":"completed","title":"uname -s","toolCallId":"call_41644845b1ca42e0882a060d3cffcb24"}}
+{"timestamp":"2026-12-07T19:13:52.565824494Z","kind":"usage_update","data":{"cost":null,"size":272000,"used":17216}}
+{"timestamp":"2026-12-07T19:13:53.04233682Z","kind":"message_chunk","data":{"text":"The"}}
+{"timestamp":"2026-12-07T19:13:53.076268088Z","kind":"message_chunk","data":{"text":" OS"}}
+{"timestamp":"2026-12-07T19:13:53.093232287Z","kind":"message_chunk","data":{"text":" name"}}
+{"timestamp":"2026-12-07T19:13:53.093255757Z","kind":"message_chunk","data":{"text":" is"}}
+{"timestamp":"2026-12-07T19:13:53.093329818Z","kind":"message_chunk","data":{"text":" Linux"}}
+{"timestamp":"2026-12-07T19:13:53.093344129Z","kind":"message_chunk","data":{"text":"."}}
+{"timestamp":"2026-12-07T19:13:53.206630595Z","kind":"prompt_done","data":{"stopReason":"end_turn","usage":{"totalTokens":34390,"inputTokens":34353,"outputTokens":37,"thoughtTokens":0,"cachedReadTokens":27305,"cachedWriteTokens":7042}}}
