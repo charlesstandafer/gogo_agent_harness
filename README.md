@@ -128,3 +128,9 @@ go run ./apps/tui/cmd/tui
 - [ACP Go SDK Documentation](apps/acp-sdk/docs/README.md)
 - [FreeHand Parity Checklist](apps/noharness/docs/parity-checklist.md)
 - [TUI Documentation](apps/tui/README.md)
+
+---
+
+## License
+
+MIT. See [LICENSE](LICENSE).
