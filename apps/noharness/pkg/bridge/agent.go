@@ -79,6 +79,14 @@ func WithProviders(providers []schema.ProviderInfo) AgentOption {
 	}
 }
 
+// WithHomeDir configures the user home directory searched for AGENTS.md,
+// skills/, and commands/ when starting new sessions.
+func WithHomeDir(dir string) AgentOption {
+	return func(a *Agent) {
+		a.homeDir = dir
+	}
+}
+
 type managedSession struct {
 	sess        *session.Session
 	engine      *harness.Engine
@@ -98,6 +106,7 @@ type Agent struct {
 	store          *session.Store
 	factory        ProviderFactory
 	defaultCfg     session.Config
+	homeDir        string
 	askPermissions bool
 	agentName      string
 	agentVersion   string
@@ -498,6 +507,9 @@ func (a *Agent) attachSession(sess *session.Session, mcpServers []schema.AnyMcpS
 
 	var opts []harness.Option
 	opts = append(opts, harness.WithEventSink(a.makeEventSink(sess.ID)))
+	if a.homeDir != "" {
+		opts = append(opts, harness.WithHomeDir(a.homeDir))
+	}
 
 	if a.askPermissions {
 		opts = append(opts, harness.WithPermissionCheck(a.makePermissionCheck(sess.ID)))
@@ -513,6 +525,9 @@ func (a *Agent) attachSession(sess *session.Session, mcpServers []schema.AnyMcpS
 		}
 		proxy = p
 		opts = append(opts, harness.WithExtraEnv("GOGO_MCP_SOCK="+sockPath))
+		if names := mcpServerNames(supportedMCP); len(names) > 0 {
+			opts = append(opts, harness.WithMCPServerNames(names...))
+		}
 	}
 
 	eng, err := harness.NewEngine(sess, prov, opts...)
@@ -774,6 +789,19 @@ func filterSupportedMcpServers(list []schema.AnyMcpServer) []schema.AnyMcpServer
 		}
 	}
 	return out
+}
+
+func mcpServerNames(list []schema.AnyMcpServer) []string {
+	names := make([]string, 0, len(list))
+	for _, s := range list {
+		switch {
+		case s.Stdio != nil && s.Stdio.Name != "":
+			names = append(names, s.Stdio.Name)
+		case s.ACP != nil && s.ACP.Name != "":
+			names = append(names, s.ACP.Name)
+		}
+	}
+	return names
 }
 
 func containsString(slice []string, target string) bool {

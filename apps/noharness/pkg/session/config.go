@@ -14,10 +14,11 @@ type Config struct {
 	Workdir            string   `json:"workdir"`
 	BashTimeoutSeconds int      `json:"bash_timeout_s"`
 	ToolOutputMaxChars int      `json:"tool_output_max_chars"`
-	StatusLine         bool     `json:"status_line"`
-	MaxTurns           int      `json:"max_turns"`
-	MaxCostUSD         *float64 `json:"max_cost_usd,omitempty"`
-	ContextWindow      int      `json:"context_window,omitempty"`
+	StatusLine          bool     `json:"status_line"`
+	MaxTurns            int      `json:"max_turns"`
+	MaxCostUSD          *float64 `json:"max_cost_usd,omitempty"`
+	ContextWindow       int      `json:"context_window,omitempty"`
+	ProjectInstructions bool     `json:"project_instructions"`
 }
 
 // DefaultConfig returns FreeHand-aligned default settings for a new session.

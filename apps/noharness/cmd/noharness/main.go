@@ -36,7 +36,7 @@ func main() {
 func run(args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
 		printUsage(stderr)
-		return errors.New("subcommand required: acp | run | client | mcp")
+		return errors.New("subcommand required: acp | run | client | mcp | skills")
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -51,6 +51,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return runClient(ctx, args[1:], stdout)
 	case "mcp":
 		return runMCP(args[1:], stdout)
+	case "skills":
+		return runSkills(args[1:], stdout, stderr)
 	case "-h", "--help", "help":
 		printUsage(stdout)
 		return nil
@@ -67,15 +69,23 @@ Subcommands:
   acp     Serve the Go no-harness engine over ACP v2 stdio (NDJSON)
   run     Run a single no-harness turn directly
   client  Connect to any ACP server (--self, agy_acp_server.par, copilot, etc.)
-  mcp     Invoke session-scoped ACP-tunneled MCP tools via $GOGO_MCP_SOCK`)
+  mcp     Invoke session-scoped ACP-tunneled MCP tools via $GOGO_MCP_SOCK
+  skills  List discovered Agent Skills (SKILL.md) for the current directory`)
+}
+
+func defaultHomeDir() string {
+	if env := strings.TrimSpace(os.Getenv("NOHARNESS_HOME")); env != "" {
+		return env
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return filepath.Join(os.TempDir(), "noharness")
+	}
+	return filepath.Join(home, ".noharness")
 }
 
 func defaultSessionDir() string {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return filepath.Join(os.TempDir(), "noharness-sessions")
-	}
-	return filepath.Join(home, ".noharness", "sessions")
+	return filepath.Join(defaultHomeDir(), "sessions")
 }
 
 func makeProviderFactory(apiBase, apiKeyEnv string, fakeDemo, fakeMCPDemo bool) bridge.ProviderFactory {
@@ -157,6 +167,7 @@ func runACP(ctx context.Context, args []string, stderr io.Writer) error {
 	apiBase := fs.String("api_base", "https://api.openai.com/v1", "OpenAI-compatible API base URL")
 	apiKeyEnv := fs.String("api_key_env", "OPENAI_API_KEY", "Environment variable containing API key")
 	askPerm := fs.Bool("ask_permissions", false, "Request ACP permission before bash execution")
+	trust := fs.Bool("trust", false, "Trust repository AGENTS.md and project skills")
 	fakeDemo := fs.Bool("fake_demo", false, "Use deterministic fake provider for offline E2E validation")
 	fakeMCPDemo := fs.Bool("fake_mcp_demo", false, "Use deterministic fake provider that invokes `noharness mcp` via bash")
 	if err := fs.Parse(args); err != nil {
@@ -173,11 +184,13 @@ func runACP(ctx context.Context, args []string, stderr io.Writer) error {
 	cfg.ReasoningEffort = *effort
 	cfg.APIBase = *apiBase
 	cfg.APIKeyEnv = *apiKeyEnv
+	cfg.ProjectInstructions = *trust
 
 	agent, err := bridge.NewAgent(
 		store,
 		makeProviderFactory(*apiBase, *apiKeyEnv, *fakeDemo, *fakeMCPDemo),
 		bridge.WithDefaultConfig(cfg),
+		bridge.WithHomeDir(defaultHomeDir()),
 		bridge.WithAskPermissions(*askPerm),
 	)
 	if err != nil {
@@ -195,6 +208,7 @@ func runDirect(ctx context.Context, args []string, stdout, stderr io.Writer) err
 	model := fs.String("model", "gpt-6-astra", "Model name")
 	apiBase := fs.String("api_base", "https://api.openai.com/v1", "OpenAI-compatible API base URL")
 	apiKeyEnv := fs.String("api_key_env", "OPENAI_API_KEY", "Environment variable containing API key")
+	trust := fs.Bool("trust", false, "Trust repository AGENTS.md and project skills")
 	fakeDemo := fs.Bool("fake_demo", false, "Use deterministic fake provider")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -212,6 +226,7 @@ func runDirect(ctx context.Context, args []string, stdout, stderr io.Writer) err
 	cfg.Model = *model
 	cfg.APIBase = *apiBase
 	cfg.APIKeyEnv = *apiKeyEnv
+	cfg.ProjectInstructions = *trust
 
 	sess, err := store.Create(cfg)
 	if err != nil {
@@ -222,7 +237,11 @@ func runDirect(ctx context.Context, args []string, stdout, stderr io.Writer) err
 		return err
 	}
 
-	eng, err := harness.NewEngine(sess, prov, harness.WithEventSink(func(ev harness.Event) {
+	eng, err := harness.NewEngine(
+		sess,
+		prov,
+		harness.WithHomeDir(defaultHomeDir()),
+		harness.WithEventSink(func(ev harness.Event) {
 		switch ev.Kind {
 		case harness.EventTextDelta:
 			_, _ = fmt.Fprint(stdout, ev.Delta)
@@ -412,6 +431,38 @@ func runMCP(args []string, stdout io.Writer) error {
 	enc := json.NewEncoder(stdout)
 	enc.SetIndent("", "  ")
 	return enc.Encode(resp)
+}
+
+func runSkills(args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("skills", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	homeDir := fs.String("home", defaultHomeDir(), "Home directory containing user skills/")
+	cwd, _ := os.Getwd()
+	workdir := fs.String("workdir", cwd, "Project working directory")
+	trust := fs.Bool("trust", true, "Include repository and working-directory skills")
+	asJSON := fs.Bool("json", false, "Output discovered skills as JSON")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+
+	skills := session.DiscoverSkills(*homeDir, *workdir, *trust)
+	if *asJSON {
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(skills)
+	}
+	if len(skills) == 0 {
+		_, _ = fmt.Fprintln(stdout, "No skills found.")
+		return nil
+	}
+	for _, s := range skills {
+		suffix := ""
+		if !s.ModelInvocation {
+			suffix = " [slash-only]"
+		}
+		_, _ = fmt.Fprintf(stdout, "- %s: %s (%s)%s\n", s.Name, s.Description, s.Path, suffix)
+	}
+	return nil
 }
 
 func parseStdioMCPFlag(raw string) (schema.AnyMcpServer, error) {

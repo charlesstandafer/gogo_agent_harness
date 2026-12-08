@@ -32,6 +32,8 @@ type RunConfig struct {
 	ThinkingEffort string
 	Prompt         string
 	LogDir         string
+	TrustProject   bool
+	InjectContext  bool
 }
 
 // RunReport captures the full session discovery, model & thinking effort catalog,
@@ -51,7 +53,10 @@ type RunReport struct {
 	SelectedModel         string                `json:"selectedModel,omitempty"`
 	SelectedThoughtEffort string                `json:"selectedThoughtEffort,omitempty"`
 	AvailableCommands     int                   `json:"availableCommandsCount"`
+	LoadedInstructions    []string              `json:"loadedInstructions,omitempty"`
+	DiscoveredSkills      []Skill               `json:"discoveredSkills,omitempty"`
 	PromptText            string                `json:"promptText"`
+	EffectivePrompt       string                `json:"effectivePrompt,omitempty"`
 	ResponseText          string                `json:"responseText"`
 	ThoughtText           string                `json:"thoughtText,omitempty"`
 	StopReason            schema.StopReason     `json:"stopReason,omitempty"`
@@ -421,8 +426,32 @@ func ExecuteAntigravitySession(ctx context.Context, cfg RunConfig, out io.Writer
 	}
 
 	// 6. Send Task Prompt and await response
-	var promptResp *schema.PromptResponse
+	var (
+		promptResp         *schema.PromptResponse
+		loadedInstructions []string
+		discoveredSkills   []Skill
+		effectivePrompt    string
+	)
 	if cfg.Prompt != "" {
+		effectivePrompt = cfg.Prompt
+		if cfg.InjectContext {
+			loadedInstructions = FindInstructionFiles(cwd, cfg.TrustProject)
+			discoveredSkills = DiscoverSkills(cwd, cfg.TrustProject)
+			if expanded, ok := ExpandSkillCommand(cfg.Prompt, discoveredSkills); ok {
+				effectivePrompt = expanded
+			}
+			ctxBlock := BuildContextBlock(cwd, loadedInstructions, discoveredSkills)
+			effectivePrompt = ctxBlock + effectivePrompt
+
+			fmt.Fprintf(out, "=== 4b. NoHarness Context & Skills Discovery ===\n")
+			fmt.Fprintf(out, "Workdir: %s (trust=%v)\n", cwd, cfg.TrustProject)
+			fmt.Fprintf(out, "Instructions: %v\n", loadedInstructions)
+			for _, s := range discoveredSkills {
+				fmt.Fprintf(out, "  • skill %-16s modelInvocation=%v (%s)\n", s.Name, s.ModelInvocation, s.Path)
+			}
+			fmt.Fprintln(out)
+		}
+
 		fmt.Fprintf(out, "=== 5. Task Prompt & Streaming Response ===\n")
 		fmt.Fprintf(out, "Prompt: %s\n", cfg.Prompt)
 		fmt.Fprintf(out, "Response: ")
@@ -433,7 +462,7 @@ func ExecuteAntigravitySession(ctx context.Context, cfg RunConfig, out io.Writer
 				{
 					Block: schema.TextContentBlock{
 						Type: "text",
-						Text: cfg.Prompt,
+						Text: effectivePrompt,
 					},
 				},
 			},
@@ -489,7 +518,10 @@ func ExecuteAntigravitySession(ctx context.Context, cfg RunConfig, out io.Writer
 		SelectedModel:         selectedModel,
 		SelectedThoughtEffort: selectedEffort,
 		AvailableCommands:     cmdCount,
+		LoadedInstructions:    loadedInstructions,
+		DiscoveredSkills:      discoveredSkills,
 		PromptText:            cfg.Prompt,
+		EffectivePrompt:       effectivePrompt,
 		ResponseText:          respText,
 		ThoughtText:           thoughtText,
 		SessionTitle:          sessTitle,
@@ -606,6 +638,9 @@ func writeRunLogs(logDir string, report *RunReport, wireEvents []map[string]any)
 
 func main() {
 	binFlag := flag.String("binary", "", "Path to Antigravity CLI binary (auto-detected if empty)")
+	cwdFlag := flag.String("cwd", "", "Working directory for the ACP session (defaults to current directory)")
+	trustFlag := flag.Bool("trust", false, "Trust project AGENTS.md and .agents/skills/ in cwd")
+	injectContextFlag := flag.Bool("inject-context", false, "Prepend FreeHand-style <context> block and expand /skill-name commands")
 	modelFlag := flag.String("model", "gemini-4-hydrogen", "Model config option ID to select (e.g. gemini-4-hydrogen, gemini-4-neon, gemini-4-argon)")
 	effortFlag := flag.String("effort", "low", "Thinking effort level (low, medium, high, xhigh)")
 	promptFlag := flag.String("prompt", "Confirm which model family you are running on and solve: what is 19 * 23? Reply concisely in one sentence.", "Task prompt to send to the session")
@@ -621,10 +656,13 @@ func main() {
 
 	cfg := RunConfig{
 		Binary:         *binFlag,
+		Cwd:            *cwdFlag,
 		Model:          *modelFlag,
 		ThinkingEffort: *effortFlag,
 		Prompt:         *promptFlag,
 		LogDir:         *logDirFlag,
+		TrustProject:   *trustFlag,
+		InjectContext:  *injectContextFlag || *trustFlag,
 	}
 
 	if _, err := ExecuteAntigravitySession(ctx, cfg, os.Stdout); err != nil {

@@ -377,3 +377,93 @@ func TestLiveAntigravityCLI_HydrogenAndThinkingEfforts(t *testing.T) {
 		t.Errorf("wire log file not found at %s: %v", report.WireLogPath, err)
 	}
 }
+
+func TestSampleWorkspaceSkillsAndContext(t *testing.T) {
+	t.Parallel()
+
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("os.Getwd() error = %v", err)
+	}
+	sampleDir := filepath.Join(cwd, "sample_workspace")
+
+	inst := FindInstructionFiles(sampleDir, true)
+	if len(inst) != 1 || filepath.Base(inst[0]) != "AGENTS.md" {
+		t.Fatalf("FindInstructionFiles(%q, true) = %v, want [AGENTS.md]", sampleDir, inst)
+	}
+
+	skills := DiscoverSkills(sampleDir, true)
+	if len(skills) != 2 {
+		t.Fatalf("DiscoverSkills(%q, true) len = %d, want 2 (got=%+v)", sampleDir, len(skills), skills)
+	}
+
+	block := BuildContextBlock(sampleDir, inst, skills)
+	for _, want := range []string{"<project_instructions", "noharness-demo", "[AGENTS-OK]", "- math-check:"} {
+		if !strings.Contains(block, want) {
+			t.Errorf("BuildContextBlock() missing %q in:\n%s", want, block)
+		}
+	}
+	if strings.Contains(block, "secret-slash") {
+		t.Errorf("BuildContextBlock() leaked disable-model-invocation skill secret-slash")
+	}
+
+	expanded, ok := ExpandSkillCommand("/math-check 19 * 23", skills)
+	if !ok || !strings.Contains(expanded, "Use the `math-check` skill: read ") || !strings.Contains(expanded, "19 * 23") {
+		t.Errorf("ExpandSkillCommand(/math-check) = (%q, %v), want expanded skill prompt", expanded, ok)
+	}
+}
+
+func TestLiveAntigravityCLI_SkillsAndAgents(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping live Antigravity CLI E2E test in short mode")
+	}
+
+	binPath, err := ResolveAntigravityBinary("")
+	if err != nil {
+		t.Skipf("Antigravity CLI not found: %v", err)
+	}
+
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("os.Getwd() error = %v", err)
+	}
+	sampleDir := filepath.Join(cwd, "sample_workspace")
+	logDir := filepath.Join(filepath.Dir(filepath.Dir(cwd)), "logs", "antigravity")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+
+	var consoleOut bytes.Buffer
+	report, err := ExecuteAntigravitySession(ctx, RunConfig{
+		Binary:         binPath,
+		Args:           []string{"acp"},
+		Cwd:            sampleDir,
+		Model:          "gemini-4-hydrogen",
+		ThinkingEffort: "low",
+		Prompt:         "/math-check Calculate 19 * 23 and state the project codename.",
+		LogDir:         logDir,
+		TrustProject:   true,
+		InjectContext:  true,
+	}, &consoleOut)
+	if err != nil {
+		if strings.Contains(err.Error(), "Access is denied") || strings.Contains(err.Error(), "connectex") {
+			t.Skipf("skipping live Antigravity CLI test inside restricted sandbox: %v", err)
+		}
+		t.Fatalf("ExecuteAntigravitySession() error = %v\nConsole Output:\n%s", err, consoleOut.String())
+	}
+
+	t.Logf("\n%s", consoleOut.String())
+
+	if len(report.LoadedInstructions) != 1 {
+		t.Errorf("len(LoadedInstructions) = %d, want 1", len(report.LoadedInstructions))
+	}
+	if len(report.DiscoveredSkills) != 2 {
+		t.Errorf("len(DiscoveredSkills) = %d, want 2", len(report.DiscoveredSkills))
+	}
+	if !strings.Contains(report.ResponseText, "RESULT=437 (verified via math-check skill)") {
+		t.Errorf("ResponseText = %q, want substring %q", report.ResponseText, "RESULT=437 (verified via math-check skill)")
+	}
+	if !strings.Contains(report.ResponseText, "[AGENTS-OK]") {
+		t.Errorf("ResponseText = %q, want substring %q", report.ResponseText, "[AGENTS-OK]")
+	}
+}

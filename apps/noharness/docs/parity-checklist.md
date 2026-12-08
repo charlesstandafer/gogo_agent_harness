@@ -17,6 +17,8 @@ Reference: `~/PycharmProjects/FreeHand/src/freehand/`
 | ACP bridge without altering model loop/tools | `acp.py` (v1) | `pkg/bridge/agent.go` (ACP v2 via `apps/acp-sdk`) | Done |
 | ACP session fork / list / resume / delete / config options | Partial in v1 `acp.py` | Full ACP v2 in `pkg/bridge/agent.go` | Done |
 | Private Unix-socket MCP proxy (zero LLM tool-schema bloat) | `acp_mcp.py` | `pkg/bridge/mcp_proxy.go` + `noharness mcp` | Done |
+| First-message `<context>` block (`AGENTS.md`/`CLAUDE.md`, `SKILL.md` lazy index, trust gate) | `session.py:context_block`, `skills` | `pkg/session/{skills,context}.go` + `pkg/harness/engine.go` + `noharness skills` | Done |
+| Slash command expansion (`/skill-name`, `/init`, `/review`, `commands/*.md`) | `usercommands.py` | `pkg/session/commands.go` + `pkg/harness/engine.go` | Done |
 | Editor document sync without system-prompt bloat | N/A (ACP v2) | `pkg/bridge/agent.go` → `.state/editor_state.json` | Done |
 | Optional per-turn filesystem undo snapshots | `snapshots.py` | Deferred (next iteration / TUI phase) | Planned |
 | Multi-provider native adapters (Anthropic, Vertex, Bedrock) | `runtime/providers.py` | OpenAI-compatible SSE + FakeProvider done; Anthropic/Gemini direct planned | Planned |

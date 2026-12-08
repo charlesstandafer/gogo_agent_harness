@@ -64,16 +64,39 @@ func WithUser(u string) Option {
 	}
 }
 
+// WithHomeDir sets the user home directory searched for AGENTS.md, skills/,
+// and commands/. Leave unset to omit user-global instructions and skills.
+func WithHomeDir(dir string) Option {
+	return func(e *Engine) {
+		e.homeDir = dir
+	}
+}
+
+// WithMCPServerNames records MCP server names advertised in the first-message
+// <context> block so the model can invoke them via `noharness mcp` in bash.
+func WithMCPServerNames(names ...string) Option {
+	return func(e *Engine) {
+		if len(names) == 0 {
+			return
+		}
+		cp := make([]string, len(names))
+		copy(cp, names)
+		e.mcpServers = cp
+	}
+}
+
 // Engine runs the minimal no-harness ReAct loop over a persistent Session.
 type Engine struct {
-	sess      *session.Session
-	prov      provider.Provider
-	exec      *shell.Executor
-	meter     *meter.Meter
-	prompt    string
-	runUser   string
-	extraEnv  []string
-	permCheck PermissionCheck
+	sess       *session.Session
+	prov       provider.Provider
+	exec       *shell.Executor
+	meter      *meter.Meter
+	prompt     string
+	runUser    string
+	homeDir    string
+	mcpServers []string
+	extraEnv   []string
+	permCheck  PermissionCheck
 
 	mu      sync.Mutex
 	sinks   []EventSink
@@ -196,9 +219,31 @@ func (e *Engine) flushNotes() {
 // calls or hits a stop condition (cancellation, max turns, max cost, refusal).
 func (e *Engine) RunTurn(ctx context.Context, userText string) (TurnResult, error) {
 	if userText != "" {
+		effectiveText := userText
+		if expanded, ok := session.ExpandCommand(
+			e.homeDir,
+			e.sess.Config.Workdir,
+			userText,
+			e.sess.Config.ProjectInstructions,
+			nil,
+		); ok {
+			effectiveText = expanded
+		}
+
+		content := effectiveText
+		if len(e.sess.Transcript.Items()) == 0 {
+			ctxBlock := session.BuildContextBlock(session.ContextOptions{
+				HomeDir:        e.homeDir,
+				Workdir:        e.sess.Config.Workdir,
+				IncludeProject: e.sess.Config.ProjectInstructions,
+				MCPServerNames: e.mcpServers,
+			})
+			content = ctxBlock + effectiveText
+		}
+
 		e.sess.Transcript.Append(session.Item{
 			"role":    "user",
-			"content": userText,
+			"content": content,
 		})
 		_ = e.sess.AppendJournal("user", map[string]any{"text": userText})
 		if err := e.sess.Transcript.Save(true); err != nil {

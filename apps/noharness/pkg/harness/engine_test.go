@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -181,5 +183,66 @@ func TestEngineCancellationKillsBash(t *testing.T) {
 	}
 	if res.StopReason != harness.StopReasonCancelled {
 		t.Fatalf("StopReason = %q, want cancelled", res.StopReason)
+	}
+}
+
+func TestEngineContextBlockAndSkillExpansion(t *testing.T) {
+	t.Parallel()
+
+	home := t.TempDir()
+	work := t.TempDir()
+	if err := os.WriteFile(filepath.Join(work, "AGENTS.md"), []byte("Project rule: be thorough."), 0o600); err != nil {
+		t.Fatalf("WriteFile(AGENTS.md) error = %v", err)
+	}
+	skillPath := filepath.Join(work, ".agents", "skills", "deploy", "SKILL.md")
+	if err := os.MkdirAll(filepath.Dir(skillPath), 0o755); err != nil {
+		t.Fatalf("MkdirAll() error = %v", err)
+	}
+	if err := os.WriteFile(skillPath, []byte("---\nname: deploy\ndescription: Deploy safely.\n---\n1. Run tests.\n"), 0o600); err != nil {
+		t.Fatalf("WriteFile(SKILL.md) error = %v", err)
+	}
+
+	store, err := session.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewStore() error = %v", err)
+	}
+	cfg := session.DefaultConfig(work)
+	cfg.ProjectInstructions = true
+	sess, err := store.Create(cfg)
+	if err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+
+	fake := provider.NewFakeProvider(
+		provider.ScriptedTurn{Response: &provider.Response{Text: "First reply."}},
+		provider.ScriptedTurn{Response: &provider.Response{Text: "Second reply."}},
+	)
+	eng, err := harness.NewEngine(sess, fake, harness.WithHomeDir(home), harness.WithMCPServerNames("docs"))
+	if err != nil {
+		t.Fatalf("NewEngine() error = %v", err)
+	}
+
+	if _, err := eng.RunTurn(context.Background(), "/deploy staging"); err != nil {
+		t.Fatalf("RunTurn(1) error = %v", err)
+	}
+	if _, err := eng.RunTurn(context.Background(), "follow up"); err != nil {
+		t.Fatalf("RunTurn(2) error = %v", err)
+	}
+
+	reqs := fake.Requests()
+	if len(reqs) != 2 {
+		t.Fatalf("len(Requests()) = %d, want 2", len(reqs))
+	}
+	firstMsg, _ := reqs[0].Items[0]["content"].(string)
+	for _, want := range []string{"<context>", "Project rule: be thorough.", "- deploy: Deploy safely.", "<mcp>", "Use the `deploy` skill: read ", "staging"} {
+		if !strings.Contains(firstMsg, want) {
+			t.Errorf("first user item missing %q in:\n%s", want, firstMsg)
+		}
+	}
+
+	// Second user turn must not prepend another <context> block.
+	lastItem := reqs[1].Items[len(reqs[1].Items)-1]
+	if got, _ := lastItem["content"].(string); got != "follow up" {
+		t.Errorf("second user item = %q, want %q", got, "follow up")
 	}
 }
