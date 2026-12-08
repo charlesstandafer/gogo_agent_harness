@@ -13,6 +13,8 @@ type Model struct {
 	Width          int
 	Count          int
 	InstalledCount int
+	DefaultACP     string
+	DefaultModel   string
 	IsLoaded       bool
 	HasError       bool
 	Compact        bool
@@ -43,6 +45,12 @@ func (m *Model) SetStatus(count int, isLoaded bool, hasError bool) {
 // SetInstalledCount updates the count of locally installed agents.
 func (m *Model) SetInstalledCount(installed int) {
 	m.InstalledCount = installed
+}
+
+// SetDefaults updates the displayed default ACP agent and model from ~/.gogo/config.json.
+func (m *Model) SetDefaults(defaultACP, defaultModel string) {
+	m.DefaultACP = defaultACP
+	m.DefaultModel = defaultModel
 }
 
 // View renders the responsive header bar.
@@ -77,11 +85,26 @@ func (m Model) View() string {
 			countLabel = fmt.Sprintf("%d Agents", m.Count)
 		}
 		countStr := theme.CountBadge.Render(countLabel)
+		var defStr string
+		if (m.DefaultACP != "" || m.DefaultModel != "") && m.Width >= 105 {
+			acpName := m.DefaultACP
+			if acpName == "" {
+				acpName = "unset"
+			}
+			label := "★ " + acpName
+			if m.DefaultModel != "" {
+				label += " / " + m.DefaultModel
+			}
+			defStr = theme.SubTitleStyle.Render(label)
+		}
 		if m.Width < 65 {
 			right = countStr
 		} else if m.Width < 90 {
 			badge := theme.LiveBadge.Render("● LIVE")
 			right = lipgloss.JoinHorizontal(lipgloss.Center, countStr, " ", badge)
+		} else if defStr != "" {
+			badge := theme.LiveBadge.Render("● LIVE")
+			right = lipgloss.JoinHorizontal(lipgloss.Center, defStr, "  ", countStr, "  ", badge)
 		} else {
 			badge := theme.LiveBadge.Render("● REGISTRY ENDPOINT")
 			right = lipgloss.JoinHorizontal(lipgloss.Center, countStr, "  ", badge)

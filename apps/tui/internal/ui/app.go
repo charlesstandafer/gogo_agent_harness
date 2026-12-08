@@ -3,11 +3,16 @@ package ui
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/charmbracelet/bubbles/spinner"
+	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charlesstandafer/gogo_agent_harness/apps/tui/internal/config"
 	"github.com/charlesstandafer/gogo_agent_harness/apps/tui/internal/registry"
 	"github.com/charlesstandafer/gogo_agent_harness/apps/tui/internal/ui/components/detail"
 	"github.com/charlesstandafer/gogo_agent_harness/apps/tui/internal/ui/components/filter"
@@ -25,26 +30,42 @@ func WithInstaller(installer *registry.Installer) AppOption {
 	return func(a *App) {
 		if installer != nil {
 			a.installer = installer
+			a.customInstaller = true
+		}
+	}
+}
+
+// WithConfigStore attaches a ~/.gogo config store that is read on launch and
+// updated whenever ACP agents are installed or defaults change.
+func WithConfigStore(store *config.Store) AppOption {
+	return func(a *App) {
+		if store != nil {
+			a.configStore = store
 		}
 	}
 }
 
 // App is the root Bubble Tea model.
 type App struct {
-	client      *registry.Client
-	installer   *registry.Installer
-	header      header.Model
-	filter      filter.Model
-	list        list.Model
-	detail      detail.Model
-	footer      footer.Model
-	spinner     spinner.Model
-	activePanel ActivePanel
-	width       int
-	height      int
-	loading     bool
-	ready       bool
-	fetchErr    error
+	client          *registry.Client
+	installer       *registry.Installer
+	customInstaller bool
+	configStore     *config.Store
+	cfg             config.Config
+	header          header.Model
+	filter          filter.Model
+	modelInput      textinput.Model
+	editingModel    bool
+	list            list.Model
+	detail          detail.Model
+	footer          footer.Model
+	spinner         spinner.Model
+	activePanel     ActivePanel
+	width           int
+	height          int
+	loading         bool
+	ready           bool
+	fetchErr        error
 }
 
 // NewApp initializes the root application model.
@@ -57,11 +78,18 @@ func NewApp(client *registry.Client, opts ...AppOption) App {
 	sp.Spinner = spinner.Dot
 	sp.Style = lipgloss.NewStyle().Foreground(theme.ColorAccent)
 
+	mi := textinput.New()
+	mi.Prompt = "★ Default Model: "
+	mi.Placeholder = "e.g. gemini-4-hydrogen, gpt-6-astra"
+	mi.CharLimit = 128
+
 	app := App{
 		client:      client,
 		installer:   registry.NewInstaller(registry.WithRegistryClient(client)),
+		cfg:         config.DefaultConfig(),
 		header:      header.New(),
 		filter:      filter.New(),
+		modelInput:  mi,
 		list:        list.New(),
 		detail:      detail.New(),
 		footer:      footer.New(),
@@ -72,7 +100,27 @@ func NewApp(client *registry.Client, opts ...AppOption) App {
 	for _, opt := range opts {
 		opt(&app)
 	}
+
+	if app.configStore != nil {
+		if loaded, err := app.configStore.Load(); err == nil {
+			app.cfg = loaded
+		} else {
+			app.footer.SetNotification(fmt.Sprintf("✗ Config load error: %v", err), true)
+		}
+		if !app.customInstaller {
+			app.installer = registry.NewInstaller(
+				registry.WithRegistryClient(client),
+				registry.WithTargetDir(filepath.Join(app.configStore.Dir(), "bin")),
+			)
+		}
+		app.header.SetDefaults(app.cfg.DefaultACP, app.cfg.DefaultModel)
+	}
 	return app
+}
+
+// Config returns a copy of the currently loaded ~/.gogo configuration.
+func (a App) Config() config.Config {
+	return a.cfg.Clone()
 }
 
 // isCompact determines if the terminal is too small for side-by-side mode.
@@ -163,10 +211,12 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if statuses == nil && a.installer != nil {
 				statuses = a.installer.CheckAll(msg.Registry.Agents)
 			}
+			statuses = a.reconcileConfigInstalls(msg.Registry.Agents, statuses)
 			a.list.SetStatuses(statuses)
 			a.list.SetAgents(msg.Registry.Agents)
 			a.header.SetStatus(len(msg.Registry.Agents), true, false)
 			a.header.SetInstalledCount(a.list.InstalledCount())
+			a.header.SetDefaults(a.cfg.DefaultACP, a.cfg.DefaultModel)
 			a.syncDetailSelection()
 		}
 
@@ -179,7 +229,9 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		} else {
 			a.list.SetAgentStatus(msg.AgentID, msg.Status)
+			a.recordInstalledAgent(msg.AgentID, msg.Status)
 			a.header.SetInstalledCount(a.list.InstalledCount())
+			a.header.SetDefaults(a.cfg.DefaultACP, a.cfg.DefaultModel)
 			a.footer.SetNotification(fmt.Sprintf("✓ Installed %s to %s", msg.AgentID, msg.Status.InstalledPath), false)
 			if sel := a.list.Selected(); sel != nil && sel.ID == msg.AgentID {
 				a.detail.SetInstallError("")
@@ -195,10 +247,46 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 	case tea.KeyMsg:
+		// If default model input is active, route keystrokes to modelInput
+		if a.editingModel {
+			switch msg.String() {
+			case "enter":
+				modelName := strings.TrimSpace(a.modelInput.Value())
+				a.editingModel = false
+				a.modelInput.Blur()
+				a.setDefaultModel(modelName)
+				a.recalculateLayout()
+			case "esc":
+				a.editingModel = false
+				a.modelInput.Blur()
+				a.recalculateLayout()
+			default:
+				var cmd tea.Cmd
+				a.modelInput, cmd = a.modelInput.Update(msg)
+				cmds = append(cmds, cmd)
+			}
+			return a, tea.Batch(cmds...)
+		}
+
 		// If search filter is active, route all keystrokes to filter
 		if a.filter.Active {
 			switch msg.String() {
-			case "enter":
+			case "d":
+			sel := a.list.Selected()
+			if sel == nil {
+				return a, nil
+			}
+			a.setDefaultACP(sel.ID)
+			return a, nil
+
+		case "m":
+			a.editingModel = true
+			a.modelInput.SetValue(a.cfg.DefaultModel)
+			cmd := a.modelInput.Focus()
+			a.recalculateLayout()
+			return a, cmd
+
+		case "enter":
 				a.filter.Blur()
 			case "esc":
 				a.filter.Reset()
@@ -250,6 +338,21 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.footer.SetNotification(fmt.Sprintf("⟳ Installing %s...", sel.Name), false)
 			a.syncDetailSelection()
 			return a, a.installAgentCmd(*sel)
+
+		case "d":
+			sel := a.list.Selected()
+			if sel == nil {
+				return a, nil
+			}
+			a.setDefaultACP(sel.ID)
+			return a, nil
+
+		case "m":
+			a.editingModel = true
+			a.modelInput.SetValue(a.cfg.DefaultModel)
+			cmd := a.modelInput.Focus()
+			a.recalculateLayout()
+			return a, cmd
 
 		case "enter":
 			// If in List panel, Enter inspects the selected agent
@@ -331,6 +434,9 @@ func (a *App) recalculateLayout() {
 	if a.filter.Active || a.filter.Value() != "" {
 		filterHeight = 3
 	}
+	if a.editingModel {
+		filterHeight += 3
+	}
 
 	mainHeight := a.height - headerHeight - footerHeight - filterHeight
 	if mainHeight < 4 {
@@ -375,6 +481,15 @@ func (a App) View() string {
 	if filterView != "" {
 		sections = append(sections, filterView)
 	}
+	if a.editingModel {
+		modelBar := lipgloss.NewStyle().
+			Border(lipgloss.RoundedBorder()).
+			BorderForeground(theme.ColorAccent).
+			Padding(0, 1).
+			Width(max(20, a.width-2)).
+			Render(a.modelInput.View())
+		sections = append(sections, modelBar)
+	}
 
 	// 3. Main content or loading/error state
 	if a.fetchErr != nil {
@@ -408,4 +523,130 @@ func (a App) View() string {
 	sections = append(sections, a.footer.View())
 
 	return lipgloss.JoinVertical(lipgloss.Left, sections...)
+}
+
+func (a *App) reconcileConfigInstalls(agents []registry.Agent, statuses map[string]registry.InstallStatus) map[string]registry.InstallStatus {
+	if statuses == nil {
+		statuses = make(map[string]registry.InstallStatus, len(agents))
+	}
+	if a.cfg.ACPInstalls == nil {
+		a.cfg.ACPInstalls = make(map[string]config.ACPInstall)
+	}
+
+	versions := make(map[string]string, len(agents))
+	for _, ag := range agents {
+		versions[ag.ID] = ag.Version
+	}
+
+	// 1. Honor tracked paths from ~/.gogo/config.json if the binary still exists on disk.
+	for id, inst := range a.cfg.ACPInstalls {
+		st := statuses[id]
+		if st.Installed || inst.Path == "" {
+			continue
+		}
+		if info, err := os.Stat(inst.Path); err == nil && !info.IsDir() {
+			st.AgentID = id
+			st.Installed = true
+			st.InstalledPath = inst.Path
+			if st.Method == "" && inst.Method != "" {
+				st.Method = registry.InstallMethod(inst.Method)
+			}
+			statuses[id] = st
+		}
+	}
+
+	// 2. Sync newly detected installed agents back into ~/.gogo/config.json.
+	dirty := false
+	for id, st := range statuses {
+		if !st.Installed || st.InstalledPath == "" {
+			continue
+		}
+		prev, exists := a.cfg.ACPInstalls[id]
+		if exists && prev.Path == st.InstalledPath {
+			continue
+		}
+		installedAt := prev.InstalledAt
+		if installedAt == "" {
+			installedAt = time.Now().UTC().Format(time.RFC3339)
+		}
+		a.cfg.ACPInstalls[id] = config.ACPInstall{
+			Path:        st.InstalledPath,
+			Version:     versions[id],
+			Method:      string(st.Method),
+			InstalledAt: installedAt,
+		}
+		dirty = true
+	}
+
+	if dirty && a.configStore != nil {
+		if err := a.configStore.Save(a.cfg); err != nil {
+			a.footer.SetNotification(fmt.Sprintf("✗ Config save error: %v", err), true)
+		}
+	}
+	return statuses
+}
+
+func (a *App) recordInstalledAgent(agentID string, st registry.InstallStatus) {
+	if st.InstalledPath == "" {
+		return
+	}
+	var version string
+	if sel := a.list.Selected(); sel != nil && sel.ID == agentID {
+		version = sel.Version
+	}
+	entry := config.ACPInstall{
+		Path:    st.InstalledPath,
+		Version: version,
+		Method:  string(st.Method),
+	}
+	if a.configStore != nil {
+		updated, err := a.configStore.RecordInstall(agentID, entry)
+		if err != nil {
+			a.footer.SetNotification(fmt.Sprintf("✗ Failed to save install to config: %v", err), true)
+			return
+		}
+		a.cfg = updated
+		return
+	}
+	if a.cfg.ACPInstalls == nil {
+		a.cfg.ACPInstalls = make(map[string]config.ACPInstall)
+	}
+	a.cfg.ACPInstalls[agentID] = entry
+	if a.cfg.DefaultACP == "" {
+		a.cfg.DefaultACP = agentID
+	}
+}
+
+func (a *App) setDefaultACP(agentID string) {
+	if a.configStore != nil {
+		updated, err := a.configStore.SetDefaultACP(agentID)
+		if err != nil {
+			a.footer.SetNotification(fmt.Sprintf("✗ Failed to save default ACP: %v", err), true)
+			return
+		}
+		a.cfg = updated
+	} else {
+		a.cfg.DefaultACP = agentID
+	}
+	a.header.SetDefaults(a.cfg.DefaultACP, a.cfg.DefaultModel)
+	a.footer.SetNotification(fmt.Sprintf("★ Default ACP set to %s", agentID), false)
+}
+
+func (a *App) setDefaultModel(model string) {
+	if a.configStore != nil {
+		updated, err := a.configStore.SetDefaultModel(model, "")
+		if err != nil {
+			a.footer.SetNotification(fmt.Sprintf("✗ Failed to save default model: %v", err), true)
+			return
+		}
+		a.cfg = updated
+	} else {
+		a.cfg.DefaultModel = model
+	}
+	a.header.SetDefaults(a.cfg.DefaultACP, a.cfg.DefaultModel)
+	if model == "" {
+		a.footer.SetNotification("★ Default model cleared", false)
+		return
+	}
+	a.footer.SetNotification(fmt.Sprintf("★ Default model set to %s", model), false)
 }

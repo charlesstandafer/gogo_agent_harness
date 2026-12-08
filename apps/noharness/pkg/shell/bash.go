@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -140,7 +139,7 @@ func (e *Executor) Run(ctx context.Context, req Request) (Result, error) {
 	if len(req.Env) > 0 {
 		cmd.Env = append(os.Environ(), req.Env...)
 	}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	configureProcessGroup(cmd)
 
 	pr, pw := io.Pipe()
 	cmd.Stdout = pw
@@ -218,9 +217,7 @@ func (e *Executor) Run(ctx context.Context, req Request) (Result, error) {
 		} else {
 			cancelled = true
 		}
-		if cmd.Process != nil {
-			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		}
+		killProcessGroup(cmd)
 		waitErr = <-waitDone
 	}
 

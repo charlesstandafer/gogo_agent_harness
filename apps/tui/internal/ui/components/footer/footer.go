@@ -97,10 +97,10 @@ func (m Model) View() string {
 		} else {
 			items = []string{
 				renderKey("↑/↓ / j/k", "navigate"),
-				renderKey("[p]/[n]", "page"),
 				renderKey("[i]", "install"),
-				renderKey("[Tab]", "toggle pane"),
-				renderKey("[Enter]", "inspect"),
+				renderKey("[d]", "default acp"),
+				renderKey("[m]", "model"),
+				renderKey("[Tab]", "pane"),
 				renderKey("[/]", "search"),
 				renderKey("[r]", "reload"),
 				renderKey("[q]", "quit"),

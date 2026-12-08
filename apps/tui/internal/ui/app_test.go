@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charlesstandafer/gogo_agent_harness/apps/tui/internal/config"
 	"github.com/charlesstandafer/gogo_agent_harness/apps/tui/internal/registry"
 	"github.com/charlesstandafer/gogo_agent_harness/apps/tui/internal/ui"
 )
@@ -255,6 +256,75 @@ func TestApp_SmallTerminalScalingAndPagination(t *testing.T) {
 				t.Errorf("rendered detail view has %d lines, which exceeds terminal height %d", len(detailLines), sz.height)
 			}
 		})
+	}
+}
+
+func TestApp_ConfigPersistenceAndDefaults(t *testing.T) {
+	t.Parallel()
+
+	store, err := config.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("config.NewStore() error = %v", err)
+	}
+
+	app := ui.NewApp(nil, ui.WithConfigStore(store))
+	model, _ := app.Update(tea.WindowSizeMsg{Width: 120, Height: 35})
+	model, _ = model.Update(ui.RegistryFetchedMsg{
+		Registry: sampleRegistry(),
+		Statuses: map[string]registry.InstallStatus{
+			"agent-alpha": {AgentID: "agent-alpha", Installed: false, Installable: true, Method: registry.InstallMethodBinary},
+			"agent-beta":  {AgentID: "agent-beta", Installed: false, Installable: true, Method: registry.InstallMethodBinary},
+		},
+	})
+
+	// Simulate completing an install for agent-alpha -> should persist to config.json.
+	model, _ = model.Update(ui.AgentInstalledMsg{
+		AgentID: "agent-alpha",
+		Status: registry.InstallStatus{
+			AgentID:       "agent-alpha",
+			Installed:     true,
+			InstalledPath: "/fake/.gogo/bin/alpha",
+			Method:        registry.InstallMethodBinary,
+		},
+	})
+
+	loaded, err := store.Load()
+	if err != nil {
+		t.Fatalf("store.Load() after install error = %v", err)
+	}
+	if got := loaded.ACPInstalls["agent-alpha"].Path; got != "/fake/.gogo/bin/alpha" {
+		t.Errorf("ACPInstalls[agent-alpha].Path = %q, want %q", got, "/fake/.gogo/bin/alpha")
+	}
+	if loaded.DefaultACP != "agent-alpha" {
+		t.Errorf("DefaultACP = %q, want %q", loaded.DefaultACP, "agent-alpha")
+	}
+
+	// Move down to agent-beta and press 'd' to make it the default ACP.
+	model, _ = model.Update(tea.KeyMsg{Type: tea.KeyDown})
+	model, _ = model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'d'}})
+
+	// Press 'm', type "gemini-4-hydrogen", press Enter to save DefaultModel.
+	model, _ = model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'m'}})
+	for _, r := range "gemini-4-hydrogen" {
+		model, _ = model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+	}
+	model, _ = model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+
+	loaded, err = store.Load()
+	if err != nil {
+		t.Fatalf("store.Load() after defaults update error = %v", err)
+	}
+	if loaded.DefaultACP != "agent-beta" {
+		t.Errorf("DefaultACP = %q, want %q", loaded.DefaultACP, "agent-beta")
+	}
+	if loaded.DefaultModel != "gemini-4-hydrogen" {
+		t.Errorf("DefaultModel = %q, want %q", loaded.DefaultModel, "gemini-4-hydrogen")
+	}
+
+	// Verify header displays the active default ACP/model.
+	view := model.View()
+	if !containsString(view, "agent-beta / gemini-4-hydrogen") {
+		t.Errorf("expected header to show 'agent-beta / gemini-4-hydrogen', got:\n%s", view)
 	}
 }
 
